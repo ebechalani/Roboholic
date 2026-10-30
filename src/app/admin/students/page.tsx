@@ -11,7 +11,7 @@ import Footer from '@/components/layout/Footer';
 import SectionHeader from '@/components/layout/SectionHeader';
 import RequireRole from '@/components/auth/RequireRole';
 import { db } from '@/lib/firebase/client';
-import { activityById, branchById, ACTIVITIES, BRANCHES, slotLabel } from '@/lib/enrollment';
+import { activityById, branchById, ACTIVITIES, BRANCHES, slotLabel, findSlot } from '@/lib/enrollment';
 import { getSettings, DEFAULT_SETTINGS } from '@/lib/settings';
 import type { Registration, PaymentRecord, AcademySettings } from '@/types';
 
@@ -130,6 +130,120 @@ function classOf(r: Registration): string {
   return [a?.name, b, when].filter(Boolean).join(' · ');
 }
 
+// ─── Sessions: the day and time a child actually comes in ───────
+
+const uniq = (a: string[]) => a.filter((v, i) => a.indexOf(v) === i);
+
+const DAY_ORDER = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+/** Minutes past midnight for '4:00 PM', so times sort in real order. */
+function timeRank(t: string): number {
+  const m = (t || '').match(/(\d{1,2})[:.](\d{2})\s*(AM|PM)?/i);
+  if (!m) return 9999;
+  let h = parseInt(m[1], 10);
+  const ap = (m[3] || '').toUpperCase();
+  if (ap === 'PM' && h < 12) h += 12;
+  if (ap === 'AM' && h === 12) h = 0;
+  return h * 60 + parseInt(m[2], 10);
+}
+const dayRank = (d: string) => {
+  const i = DAY_ORDER.indexOf(splitDays(d)[0] || '');
+  return i < 0 ? 99 : i;
+};
+/** 'Tuesday & Thursday' is one slot on two days — list both. */
+function splitDays(day: string): string[] {
+  return (day || '').split(/\s*(?:&|\/|,|and)\s*/i).map(d => d.trim()).filter(Boolean);
+}
+
+interface Session { day: string; time: string; label: string }
+
+/** Read 'Friday · 4:00 PM (under 15)' back into a day and a time. */
+function parseSlotLabel(label?: string): Session | null {
+  if (!label) return null;
+  const m = label.match(/^\s*([^·]+?)\s*·\s*([^(]+?)\s*(?:\(|$)/);
+  return m ? { day: m[1].trim(), time: m[2].trim(), label: label.trim() } : null;
+}
+
+/**
+ * Every session a child attends: their class, plus the MakeX squad, chess
+ * and Muay Thai extras. Falls back to the stored label if a slot has since
+ * been removed from the schedule.
+ */
+function sessionsOf(r: Registration): Session[] {
+  const pairs: [string | undefined, string | undefined][] = [
+    [r.slotId, r.slotLabel],
+    [r.makex ? r.makexSlotId : undefined, r.makex ? r.makexSlotLabel : undefined],
+    [r.chess ? r.chessSlotId : undefined, r.chess ? r.chessSlotLabel : undefined],
+    [r.muayThai ? r.muayThaiSlotId : undefined, r.muayThai ? r.muayThaiSlotLabel : undefined],
+  ];
+  const out: Session[] = [];
+  for (const [id, label] of pairs) {
+    const slot = id ? findSlot(id) : undefined;
+    const sess: Session | null = slot
+      ? { day: slot.day, time: slot.time, label: slotLabel(slot) }
+      : parseSlotLabel(label);
+    if (!sess) continue;
+    if (out.some(x => x.day === sess.day && x.time === sess.time)) continue;
+    out.push(sess);
+  }
+  return out.sort((a, b) => dayRank(a.day) - dayRank(b.day) || timeRank(a.time) - timeRank(b.time));
+}
+/** Does this child come in on that day? */
+const comesOn = (r: Registration, day: string) =>
+  sessionsOf(r).some(x => splitDays(x.day).includes(day));
+/** Does this child have a session at that time (on the given day, if set)? */
+const comesAt = (r: Registration, time: string, day: string) =>
+  sessionsOf(r).some(x => x.time === time && (day === 'all' || splitDays(x.day).includes(day)));
+
+// ─── Where a child stands in ONE month (the colour of their row) ──
+
+type MonthState = 'paid' | 'covered' | 'due' | 'upcoming';
+const MONTH_STATE = {
+  paid: { label: 'Paid', color: '#16A34A', row: 'bg-green-50 hover:bg-green-100/70 border-green-100' },
+  covered: { label: 'Still covered', color: '#2563EB', row: 'bg-blue-50 hover:bg-blue-100/70 border-blue-100' },
+  due: { label: 'Has to pay', color: '#DC2626', row: 'bg-red-50 hover:bg-red-100/70 border-red-100' },
+  upcoming: { label: 'Not due yet', color: '#9CA3AF', row: 'border-gray-50 hover:bg-gray-50' },
+} as const;
+
+/** Chasing order: who to call first. */
+const CHASE_ORDER: Record<MonthState, number> = { due: 0, upcoming: 1, covered: 2, paid: 3 };
+
+/** Was this child on the books during that month? */
+const enrolledIn = (r: Registration, month: string) =>
+  monthOf((r.createdAt || '').slice(0, 10)) <= month;
+
+/** The furthest-reaching payment made BEFORE a given month. */
+function coverInto(r: Registration, month: string): PaymentRecord | undefined {
+  return (r.feePayments ?? [])
+    .filter(p => monthOf(p.paidAt) < month)
+    .sort((a, b) => (a.validUntil || '').localeCompare(b.validUntil || ''))
+    .pop();
+}
+/** The day that decides a month: today, or the month's last day once it is over. */
+function refDay(month: string): string {
+  if (month >= thisMonth()) return today();
+  const d = new Date(month + '-01T12:00:00');
+  return isNaN(d.getTime()) ? today() : iso(new Date(d.getFullYear(), d.getMonth() + 1, 0));
+}
+/**
+ * How a child stands in the month on screen:
+ *   paid     — money came in during the month                  → green
+ *   covered  — nothing yet, but their last payment still runs   → blue
+ *   due      — their payment day has come and gone              → red
+ *   upcoming — their payment day is still ahead                 → grey
+ */
+function monthState(r: Registration, month: string): { key: MonthState; payDay: string; coverTo: string } {
+  // Nothing was owed before they registered — never show that month as overdue.
+  if (!enrolledIn(r, month)) return { key: 'upcoming', payDay: '', coverTo: '' };
+  const prior = coverInto(r, month);
+  const coverTo = prior?.validUntil ?? '';
+  const payDay = coverTo ? dueAfter(coverTo) : expectedDate(r, month);
+  if (paymentsIn(r, month).length) return { key: 'paid', payDay, coverTo };
+  const ref = refDay(month);
+  if (coverTo && coverTo >= ref) return { key: 'covered', payDay, coverTo };
+  if (payDay && payDay <= ref) return { key: 'due', payDay, coverTo };
+  return { key: 'upcoming', payDay, coverTo };
+}
+
 const EMPTY_NEW = {
   childName: '', dob: '', activity: 'robotics', branch: 'jdeideh', slotId: '',
   parentName: '', parentPhone: '', parentEmail: '', notes: '',
@@ -152,6 +266,12 @@ function Students() {
   const [q, setQ] = useState('');
   const [act, setAct] = useState<'all' | 'robotics' | 'drawing' | 'muaythai'>('all');
   const [pay, setPay] = useState<'all' | Status>('all');
+  // Seeing one group at a time: branch, day, and the session time.
+  const [br, setBr] = useState('all');
+  const [day, setDay] = useState('all');
+  const [slot, setSlot] = useState('all');
+  const [mstate, setMstate] = useState<'all' | MonthState>('all');
+  const [sort, setSort] = useState<'name' | 'paid-new' | 'paid-old' | 'payday' | 'chase'>('name');
   const [openId, setOpenId] = useState('');
   const [view, setView] = useState<'monthly' | 'simple' | 'table'>('monthly');
   const [month, setMonth] = useState(thisMonth());
@@ -321,7 +441,7 @@ function Students() {
   }
 
   /** Shared edit form for a student record (used by both views). */
-  function EditPanel({ r }: { r: Registration }) {
+  function editPanel(r: Registration) {
     const slots = (() => {
       const b = branchById(ef.branch); const a = activityById(ef.activity);
       return b && a ? a.slots(b) : [];
@@ -473,20 +593,108 @@ function Students() {
     return `Dear parent 👋\n\nThis is RoboHolic Academy — a kind reminder that ${first}'s subscription ${ended ? 'ended' : 'ends'} on *${pretty(l.validUntil)}*.\n\n🔔 The next payment ${ended ? 'was due' : 'is due'} on *${pretty(due)}*${day ? ` — the ${ordinal(day)} of each month.` : '.'}\n\nYou can pay via Whish${wallet}, or cash at the centre.\n\nThank you! 🤖`;
   }
 
-  const visible = useMemo(() => {
+  /** Students left once class, branch and the search box are applied. */
+  const inScope = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return rows
       .filter(r => act === 'all' || (r.activity ?? 'robotics') === act)
-      .filter(r => pay === 'all' || statusOf(r).key === pay)
+      .filter(r => br === 'all' || (r.branch || '') === br)
       .filter(r => !needle || [r.childName, r.parentName, r.parentPhone, r.parentEmail, classOf(r)]
         .some(v => (v || '').toLowerCase().includes(needle)));
-  }, [rows, q, act, pay]);
+  }, [rows, q, act, br]);
+
+  /** The days those students come in, with how many come on each. */
+  const dayOptions = useMemo(() => {
+    const c: Record<string, number> = {};
+    for (const r of inScope) {
+      const days = uniq(sessionsOf(r).reduce<string[]>((a, x) => a.concat(splitDays(x.day)), []));
+      for (const d of days) c[d] = (c[d] ?? 0) + 1;
+    }
+    return Object.keys(c).sort((a, b) => dayRank(a) - dayRank(b)).map(d => [d, c[d]] as [string, number]);
+  }, [inScope]);
+
+  /** The session times on the chosen day (or across every day). */
+  const slotOptions = useMemo(() => {
+    const c: Record<string, number> = {};
+    for (const r of inScope) {
+      const times = uniq(sessionsOf(r)
+        .filter(x => day === 'all' || splitDays(x.day).includes(day))
+        .map(x => x.time));
+      for (const t of times) c[t] = (c[t] ?? 0) + 1;
+    }
+    return Object.keys(c).sort((a, b) => timeRank(a) - timeRank(b)).map(t => [t, c[t]] as [string, number]);
+  }, [inScope, day]);
+
+  // A time that is not on the newly chosen day would hide everyone.
+  useEffect(() => {
+    if (slot !== 'all' && !slotOptions.some(([t]) => t === slot)) setSlot('all');
+  }, [slotOptions, slot]);
+
+  /** The date to sort on: what they paid this month, else their last payment. */
+  const sortPaidAt = useCallback((r: Registration) => {
+    const inMonth = paymentsIn(r, month);
+    return (inMonth.length ? inMonth[inMonth.length - 1] : latest(r))?.paidAt ?? '';
+  }, [month]);
+
+  const visible = useMemo(() => {
+    const out = inScope
+      .filter(r => day === 'all' || comesOn(r, day))
+      .filter(r => slot === 'all' || comesAt(r, slot, day))
+      // Each payment filter belongs to the view whose buttons set it, so one
+      // can never keep filtering a sheet that has no way to show or clear it.
+      .filter(r => view === 'monthly' || pay === 'all' || statusOf(r).key === pay)
+      .filter(r => view !== 'monthly' || mstate === 'all' || monthState(r, month).key === mstate);
+    const byName = (x: Registration, y: Registration) => (x.childName || '').localeCompare(y.childName || '');
+    const cmp: Record<string, (x: Registration, y: Registration) => number> = {
+      name: byName,
+      // Paid first, newest payment at the top; never-paid children last.
+      'paid-new': (x, y) => {
+        const a = sortPaidAt(x), b = sortPaidAt(y);
+        if (!a && !b) return byName(x, y);
+        if (!a) return 1;
+        if (!b) return -1;
+        return b.localeCompare(a) || byName(x, y);
+      },
+      'paid-old': (x, y) => {
+        const a = sortPaidAt(x), b = sortPaidAt(y);
+        if (!a && !b) return byName(x, y);
+        if (!a) return 1;
+        if (!b) return -1;
+        return a.localeCompare(b) || byName(x, y);
+      },
+      // The day the money is due, soonest first.
+      payday: (x, y) => {
+        const a = monthState(x, month).payDay, b = monthState(y, month).payDay;
+        if (!a && !b) return byName(x, y);
+        if (!a) return 1;
+        if (!b) return -1;
+        return a.localeCompare(b) || byName(x, y);
+      },
+      // Who to chase: has to pay, then not due yet, then covered, then paid.
+      chase: (x, y) => {
+        const a = monthState(x, month), b = monthState(y, month);
+        return CHASE_ORDER[a.key] - CHASE_ORDER[b.key]
+          || (a.payDay || '').localeCompare(b.payDay || '')
+          || byName(x, y);
+      },
+    };
+    return out.slice().sort(cmp[sort] ?? byName);
+  }, [inScope, day, slot, pay, mstate, month, sort, sortPaidAt, view]);
+
+  /** How many students sit in each month state, for the chips. */
+  const monthCounts = useMemo(() => {
+    const c = { paid: 0, covered: 0, due: 0, upcoming: 0 } as Record<MonthState, number>;
+    for (const r of inScope
+      .filter(r => day === 'all' || comesOn(r, day))
+      .filter(r => slot === 'all' || comesAt(r, slot, day))) c[monthState(r, month).key]++;
+    return c;
+  }, [inScope, day, slot, month]);
 
   // Expected vs collected for the selected month, across the visible students.
   const monthTotals = useMemo(() => {
     let expected = 0, collected = 0;
     for (const r of visible) {
-      expected += r.monthlyFee ?? ((settings.fees || {})[r.activity ?? 'robotics'] || 0);
+      if (enrolledIn(r, month)) expected += r.monthlyFee ?? ((settings.fees || {})[r.activity ?? 'robotics'] || 0);
       for (const p of paymentsIn(r, month)) collected += p.amount || 0;
     }
     return { expected, collected, outstanding: Math.max(0, expected - collected) };
@@ -504,15 +712,22 @@ function Students() {
   function exportCsv() {
     const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const tel = (v?: string) => (v ? `"=""${String(v).replace(/"/g, '')}"""` : '""');
-    const head = ['Student', 'Registered on', 'Class', 'Parent', 'WhatsApp', 'Email', 'Payment status',
+    const head = ['Student', 'Registered on', 'Class', 'Branch', 'Day', 'Session', 'Parent', 'WhatsApp', 'Email',
+      `${monthLabel(month)} state`, `Paid in ${monthLabel(month)}`, 'Payment status',
       'Last amount', 'Paid on', 'Valid until', 'Method', 'Total paid', 'Date of birth', 'Notes'];
     const lines = [head.map(esc).join(',')];
     for (const r of visible) {
       const st = statusOf(r); const l = latest(r);
+      const ms = monthState(r, month);
+      const sess = sessionsOf(r);
+      const inMonth = paymentsIn(r, month);
       const total = (r.feePayments ?? []).reduce((n, p) => n + (p.amount || 0), 0);
       lines.push([
-        esc(r.childName), esc((r.createdAt || '').slice(0, 10)), esc(classOf(r)),
+        esc(r.childName), esc((r.createdAt || '').slice(0, 10)), esc(activityById(r.activity ?? 'robotics')?.name ?? ''),
+        esc(r.branch ? branchById(r.branch)?.name ?? '' : ''),
+        esc(sess.map(x => x.day).join(' + ')), esc(sess.map(x => x.time).join(' + ')),
         esc(r.parentName), tel(r.parentPhone), esc(r.parentEmail),
+        esc(MONTH_STATE[ms.key].label), esc(inMonth.reduce((n, p) => n + (p.amount || 0), 0) || ''),
         esc(STATUS[st.key].label), esc(l?.amount ?? ''), esc(l?.paidAt ?? ''), esc(l?.validUntil ?? ''),
         esc(l?.method ?? ''), esc(total), esc(r.dob ?? ''), esc(r.notes ?? ''),
       ].join(','));
@@ -683,15 +898,88 @@ function Students() {
                       style={on ? { background: a.color, borderColor: a.color } : {}}>{a.emoji} {a.short} ({n})</button>
                   );
                 })}
-                <span className="w-px bg-gray-200 mx-1" />
-                {(['all', 'active', 'expiring', 'expired', 'none'] as const).map(k => (
-                  <button key={k} onClick={() => setPay(k)}
-                    className={`px-3.5 py-2 rounded-xl text-sm font-bold border-2 ${pay === k ? 'text-white' : 'bg-white text-gray-600 border-gray-200'}`}
-                    style={pay === k ? (k === 'all' ? { background: '#111827', borderColor: '#111827' } : { background: STATUS[k].color, borderColor: STATUS[k].color }) : {}}>
-                    {k === 'all' ? 'Any payment' : `${STATUS[k].label} (${stats[k]})`}
-                  </button>
-                ))}
+                {view !== 'monthly' && (
+                  <>
+                    <span className="w-px bg-gray-200 mx-1" />
+                    {(['all', 'active', 'expiring', 'expired', 'none'] as const).map(k => (
+                      <button key={k} onClick={() => setPay(k)}
+                        className={`px-3.5 py-2 rounded-xl text-sm font-bold border-2 ${pay === k ? 'text-white' : 'bg-white text-gray-600 border-gray-200'}`}
+                        style={pay === k ? (k === 'all' ? { background: '#111827', borderColor: '#111827' } : { background: STATUS[k].color, borderColor: STATUS[k].color }) : {}}>
+                        {k === 'all' ? 'Any payment' : `${STATUS[k].label} (${stats[k]})`}
+                      </button>
+                    ))}
+                  </>
+                )}
               </div>
+
+              {/* Narrow down to one group: branch, day, session — and the order */}
+              <div className="bg-white rounded-2xl border border-gray-100 p-3 mb-5 no-print flex flex-wrap items-end gap-3">
+                <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Branch
+                  <select value={br} onChange={e => setBr(e.target.value)}
+                    className="block mt-1 px-3 py-2 rounded-xl border border-gray-200 text-sm font-semibold text-gray-800 bg-white normal-case">
+                    <option value="all">All branches</option>
+                    {BRANCHES.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+                  </select>
+                </label>
+                <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Day
+                  <select value={day} onChange={e => setDay(e.target.value)}
+                    className="block mt-1 px-3 py-2 rounded-xl border border-gray-200 text-sm font-semibold text-gray-800 bg-white normal-case">
+                    <option value="all">All days</option>
+                    {dayOptions.map(([d, n]) => <option key={d} value={d}>{d} ({n})</option>)}
+                  </select>
+                </label>
+                <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Session
+                  <select value={slot} onChange={e => setSlot(e.target.value)}
+                    className="block mt-1 px-3 py-2 rounded-xl border border-gray-200 text-sm font-semibold text-gray-800 bg-white normal-case">
+                    <option value="all">All times</option>
+                    {slotOptions.map(([t, n]) => <option key={t} value={t}>{t} ({n})</option>)}
+                  </select>
+                </label>
+                <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Sort by
+                  <select value={sort} onChange={e => setSort(e.target.value as typeof sort)}
+                    className="block mt-1 px-3 py-2 rounded-xl border border-gray-200 text-sm font-semibold text-gray-800 bg-white normal-case">
+                    <option value="name">Name (A → Z)</option>
+                    <option value="paid-new">Date of payment — newest first</option>
+                    <option value="paid-old">Date of payment — oldest first</option>
+                    <option value="payday">Paying date — soonest first</option>
+                    <option value="chase">Who has to pay first</option>
+                  </select>
+                </label>
+                {(br !== 'all' || day !== 'all' || slot !== 'all' || sort !== 'name' || mstate !== 'all' || pay !== 'all' || act !== 'all' || q !== '') && (
+                  <button onClick={() => { setBr('all'); setDay('all'); setSlot('all'); setSort('name'); setMstate('all'); setPay('all'); setAct('all'); setQ(''); }}
+                    className="px-3 py-2 rounded-xl text-xs font-bold text-gray-600 bg-gray-100 hover:bg-gray-200">Clear</button>
+                )}
+                <span className="ml-auto text-xs text-gray-500 font-semibold self-center">
+                  {visible.length} of {rows.length} students
+                  {day !== 'all' && <> · {day}</>}{slot !== 'all' && <> · {slot}</>}
+                </span>
+              </div>
+
+              {/* Where everyone stands in the month on screen */}
+              {view === 'monthly' && (
+                <div className="flex flex-wrap items-center gap-2 mb-5 no-print">
+                  <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wide mr-1">{monthLabel(month)}</span>
+                  <button onClick={() => setMstate('all')}
+                    className={`px-3.5 py-2 rounded-xl text-sm font-bold border-2 ${mstate === 'all' ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-200 bg-white text-gray-600'}`}>
+                    Everyone
+                  </button>
+                  {(['due', 'covered', 'paid', 'upcoming'] as const).map(k => {
+                    const on = mstate === k; const S = MONTH_STATE[k];
+                    return (
+                      <button key={k} onClick={() => setMstate(on ? 'all' : k)}
+                        className={`px-3.5 py-2 rounded-xl text-sm font-bold border-2 ${on ? 'text-white' : 'bg-white text-gray-600 border-gray-200'}`}
+                        style={on ? { background: S.color, borderColor: S.color } : { borderColor: S.color + '55' }}>
+                        <span className="inline-block w-2 h-2 rounded-full mr-1.5 align-middle"
+                          style={{ background: on ? '#ffffff' : S.color }} />
+                        {S.label} ({monthCounts[k]})
+                      </button>
+                    );
+                  })}
+                  <span className="text-[11px] text-gray-400 ml-1">
+                    Green = paid this month · blue = still covered by their last payment · red = their paying day has passed
+                  </span>
+                </div>
+              )}
 
               {/* The sheet */}
               {visible.length === 0 ? (
@@ -719,13 +1007,14 @@ function Students() {
                       <tbody>
                         {visible.map(r => {
                           const fee = feeOf(r);
-                          const due = expectedDate(r, month);
+                          const ms = monthState(r, month);
+                          const due = ms.payDay;
                           const paid = paymentsIn(r, month);
                           const paidTotal = paid.reduce((n, p) => n + (p.amount || 0), 0);
-                          const late = !paid.length && due && due < today();
-                          const isPaid = paid.length > 0;
+                          const late = ms.key === 'due';
+                          const MS = MONTH_STATE[ms.key];
                           return (
-                            <tr key={r.id} className={`border-t align-top ${isPaid ? 'bg-green-50 hover:bg-green-100/70 border-green-100' : 'border-gray-50 hover:bg-blue-50/30'}`}>
+                            <tr key={r.id} className={`border-t align-top ${MS.row}`}>
                               <td className="px-3 py-2.5">
                                 <div className="font-bold text-gray-900 whitespace-nowrap">{r.childName}</div>
                                 {r.parentName && <div className="text-[11px] text-gray-400">{r.parentName}</div>}
@@ -744,7 +1033,9 @@ function Students() {
                               <td className="px-3 py-2.5 whitespace-nowrap">
                                 {due ? (
                                   <span className={late ? 'text-red-600 font-bold' : 'text-gray-700'}>
-                                    {pretty(due)}{late && <div className="text-[11px]">overdue</div>}
+                                    {pretty(due)}
+                                    {late && <div className="text-[11px]">{due < today() ? 'overdue' : 'due today'}</div>}
+                                    {ms.key === 'upcoming' && <div className="text-[11px] text-gray-400">not due yet</div>}
                                   </span>
                                 ) : <span className="text-gray-300">—</span>}
                               </td>
@@ -768,7 +1059,13 @@ function Students() {
                                   </>
                                 ) : (
                                   <span className="inline-flex items-center gap-1">
-                                    <span className="badge-pill bg-red-50 text-red-600 text-[10px] print:inline">not paid</span>
+                                    {ms.key === 'covered' ? (
+                                      <span className="badge-pill bg-blue-100 text-blue-700 text-[10px] print:inline whitespace-nowrap">covered to {pretty(ms.coverTo)}</span>
+                                    ) : ms.key === 'due' ? (
+                                      <span className="badge-pill bg-red-100 text-red-700 text-[10px] font-bold print:inline">pay now</span>
+                                    ) : (
+                                      <span className="badge-pill bg-gray-100 text-gray-500 text-[10px] print:inline">not paid</span>
+                                    )}
                                     <input type="date" value={payDate[r.id] ?? today()}
                                       onChange={e => setPayDate({ ...payDate, [r.id]: e.target.value })}
                                       title="The date the money was received"
@@ -778,11 +1075,23 @@ function Students() {
                                       <option value="whish">Whish</option>
                                       <option value="cash">Cash</option>
                                     </select>
+                                    {monthOf(payDate[r.id] ?? today()) !== month && (
+                                      <span className="text-[10px] text-amber-700 font-bold whitespace-nowrap no-print"
+                                        title={`That date is in ${monthLabel(monthOf(payDate[r.id] ?? today()))}, so the payment will be filed there`}>
+                                        → {monthLabel(monthOf(payDate[r.id] ?? today()))}
+                                      </span>
+                                    )}
                                   </span>
                                 )}
                               </td>
                               <td className="px-3 py-2.5 whitespace-nowrap text-xs">
-                                {paid.length ? <span className="text-gray-700">{pretty(paid[paid.length - 1].validUntil)}</span> : <span className="text-gray-300">—</span>}
+                                {paid.length ? <span className="text-gray-700">{pretty(paid[paid.length - 1].validUntil)}</span>
+                                  : ms.coverTo ? (
+                                    <span className={ms.key === 'covered' ? 'text-blue-700 font-semibold' : 'text-red-600'}>
+                                      {pretty(ms.coverTo)}
+                                      <div className="text-[10px] font-normal">{ms.key === 'covered' ? 'from last payment' : 'ended'}</div>
+                                    </span>
+                                  ) : <span className="text-gray-300">—</span>}
                               </td>
                               <td className="px-3 py-2.5 whitespace-nowrap no-print">
                                 {paid.length ? (
@@ -808,7 +1117,7 @@ function Students() {
                         })}
                         {visible.filter(r => r.id === editId).map(r => (
                           <tr key={`edit-${r.id}`} className="bg-amber-50/40 border-t border-amber-100 no-print">
-                            <td colSpan={7} className="px-4 py-4"><EditPanel r={r} /></td>
+                            <td colSpan={7} className="px-4 py-4">{editPanel(r)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -893,7 +1202,7 @@ function Students() {
                           )}
                         </div>
 
-                        {editId === r.id && <div className="mt-3"><EditPanel r={r} /></div>}
+                        {editId === r.id && <div className="mt-3">{editPanel(r)}</div>}
 
                         {open && (
                           <div className="mt-3 pt-3 border-t border-gray-100">
@@ -1060,7 +1369,7 @@ function Students() {
 
                               {editId === r.id && (
                                 <tr className="bg-amber-50/40 border-t border-amber-100 no-print">
-                                  <td colSpan={10} className="px-4 py-4"><EditPanel r={r} /></td>
+                                  <td colSpan={10} className="px-4 py-4">{editPanel(r)}</td>
                                 </tr>
                               )}
 
