@@ -277,6 +277,22 @@ One `PartView` per part type (`parts/types.ts`), registered in the family's
   state: draw the part switched off, controls in their stored position.
 - Views are pure functions of their props: no state, no effects, no timers.
   Anything that animates is already in `state` (servo angle, motor angle).
+- Use `parts/kit.tsx` (given — frozen): `<Pcb w h />` for the board with its
+  label strip, `<Silk>` for silkscreen text, `<GlowGradient>` + `uid(part, name)`
+  for glows, and the colour constants (`PCB`, `SILK`, `METAL`, `PLASTIC`,
+  `LED_COLORS`, `mix`). Every body starts with `<Pcb …/>`.
+- The ZERO1 simulator's board drawing (`C:/Users/PC/Documents/GitHub/zero1smartboard/src/ui/board-svg.ts`
+  and `board-view.ts`) already draws most of these components; borrow shapes
+  and proportions from it rather than inventing them.
+- Smoke-test every view: `tests/arduino-lab/parts-<family>.view.test.tsx`
+  renders each one inside an `<svg>` with `renderToStaticMarkup` (from
+  `react-dom/server`; see `tests/arduino-lab/kit.view.test.tsx`), once idle
+  and once in a lit / pressed / moved state, and asserts that the markup
+  differs between the two in the way a student would see (a different fill,
+  a rotated group). You cannot look at the result — the drawings will be
+  reviewed in a browser afterwards — so keep the geometry simple and correct
+  rather than ornate: everything inside the body box, nothing overlapping the
+  label strip, text that fits.
 
 ---
 
@@ -425,6 +441,36 @@ Libraries (pinned, with SHA-256 from Arduino's `library_index.json` at
 LiquidCrystal I2C, LiquidCrystal, DHT sensor library (+ Adafruit Unified
 Sensor), Adafruit NeoPixel, NewPing; plus the core's bundled Wire, EEPROM,
 SPI, SoftwareSerial.
+
+### Layout and ownership inside `compiler/`
+
+```
+compiler/
+  package.json vercel.json config.json libraries.json README.md public/index.html   [compiler-service]
+  api/compile.js api/health.js                                                       [compiler-service]
+  lib/ino.js                 .ino → .cpp (prototypes, #line)                         [compiler-ino]
+  lib/*.js (everything else) toolchain, pipeline, auth, http                          [compiler-service]
+  scripts/prepare.mjs dev-server.mjs                                                  [compiler-service]
+  test/ino.test.mjs test/fixtures/ino/**                                              [compiler-ino]
+  test/*.test.mjs (everything else)                                                   [compiler-service]
+```
+
+Plain ES modules (`"type": "module"`), Node ≥ 20, no TypeScript, no build step
+for the code itself. Tests with `node --test`. The one contract between the
+two owners:
+
+```js
+// compiler/lib/ino.js
+/**
+ * Turn a sketch into the C++ file the compiler sees, as the Arduino IDE does.
+ * Never throws: a sketch it cannot make sense of is passed through with only
+ * the include and #line added, and the compiler reports the problem.
+ */
+export function inoToCpp(sketch, fileName = 'sketch.ino') → string
+```
+
+A first version that adds no prototypes is already in place so the service
+can be built against it.
 
 ### Safety
 
