@@ -484,15 +484,178 @@ output size and wall time are capped; requests are rate limited per user.
 
 ---
 
-## 10. UI (second wave — context only for now)
+## 10. UI (`src/components/arduino-lab/`, `src/app/lab/arduino/page.tsx`)
 
-Route `/lab/arduino` (any signed-in user). A slim top bar (project name,
-examples, Blocks | Code, Start/Stop simulation, Upload), the circuit canvas
-with a parts palette on the left, and on the right the editor with the Serial
-Monitor and console under it. While the simulation runs the circuit is locked
-(parts cannot be moved or rewired) and the parts become operable, as in
-Tinkercad. Wiring is click-a-terminal-then-click-a-pin. Power wires are added
-automatically when a part is placed.
+Route `/lab/arduino`, open to any signed-in user (the app's `AppGate` already
+handles sign-in; in demo mode — no Firebase keys — everything is open).
+
+```
+┌ top bar ───────────────────────────────────────────────────────────────────┐
+│ ← Dashboard │ project name │ New · Open · Save │ Examples ▾ │ Blocks | Code │
+│                                   ▶ Start simulation  /  ■ Stop   ⬆ Upload   │
+├─────────┬──────────────────────────────────┬────────────────────────────────┤
+│ palette │  circuit canvas                  │  code editor (or blocks)        │
+│ (parts  │  UNO + parts + wires             │                                 │
+│ by      │  inspector card when something   ├────────────────────────────────┤
+│ group)  │  is selected                     │  Serial Monitor │ Console │ Wiring │
+└─────────┴──────────────────────────────────┴────────────────────────────────┘
+```
+
+Full-height, no site Navbar/Footer (this is a tool, it needs the room). The
+right column is resizable with a drag handle and can be hidden. Built for
+laptops (≥ 1024 px); on narrower screens the columns stack and nothing breaks.
+
+Look: the platform's own — Tailwind, white cards, `rounded-xl`, accent
+`#2563EB`, page background `#F8FAFF`, `lucide-react` icons, the same button
+styles as the rest of the app (see `src/app/admin/students/page.tsx`).
+Start is green, Stop is red, Upload is the dark-blue gradient
+`linear-gradient(135deg, #0F2044, #2563EB)`.
+
+### Ownership
+
+```
+src/components/arduino-lab/
+  types.ts                         props contracts                      given — frozen
+  UploadDialog.tsx BlocksEditor.tsx  placeholders (third wave)          given — frozen
+  CircuitCanvas.tsx + canvas/*     the canvas                           [ui-canvas]
+  CodeEditor.tsx SerialMonitor.tsx ConsolePanel.tsx IssuesPanel.tsx     [ui-panels]
+  store.ts                         project state, history               [ui-shell]
+  ArduinoLab.tsx TopBar.tsx Palette.tsx Inspector.tsx ExamplesMenu.tsx persistence.ts   [ui-shell]
+src/app/lab/arduino/page.tsx                                            [ui-shell]
+tests/arduino-lab/ui-store.test.ts                                      [ui-shell]
+tests/arduino-lab/ui-canvas.test.ts(x)                                  [ui-canvas]
+tests/arduino-lab/ui-panels.test.tsx                                    [ui-panels]
+```
+
+Every UI file starts with `'use client'`. The three owners meet only through
+the props in `types.ts`.
+
+### Canvas (`CircuitCanvas`, props `CircuitCanvasProps`)
+
+One `<svg>` filling its container, with a viewport group (pan + zoom).
+
+- **Coordinates.** The UNO's top-left corner is at canvas (0, 0); it is
+  `UNO_SIZE` big. Parts live anywhere (examples put them in rows above the
+  board). A part's terminals are at `part.x + t.x, part.y + t.y`.
+- **UNO** (`canvas/UnoBoard.tsx`), drawn from `circuit/uno.ts`: teal PCB
+  (`#00878F`, edge `#006468`), black header strips with a gold-ringed hole and
+  a silkscreen label for every `HeaderPin`, USB socket, barrel jack, the
+  ATmega chip, reset button, and the ON / L / TX / RX LEDs at
+  `UNO_LANDMARKS`. ON is lit while running; L follows the built-in LED
+  (`built.board.getPeripheral(BUILTIN_LED_ID)`, an engine `LedPeripheral`:
+  `state.brightness`); TX blinks when the sketch prints, RX when the monitor
+  sends (subscribe to `built.board.on` for `serialTx`). Clicking the reset
+  button while running calls `onResetBoard`.
+- **Part frame** (`canvas/PartFrame.tsx`): a `<g>` at the part's position
+  containing the part's `PartView` from `PART_VIEWS` (a plain labelled `<Pcb>`
+  box when a type has no view), then for each terminal a metal pin from the
+  body's bottom edge to the terminal point and its label printed in the
+  body's bottom strip (white, 7 px, centred on the pin), the part's label
+  centred above the body (11 px, `#334155`), an outline when selected, and a
+  red (error) or amber (warning) "!" badge at the top-right corner when the
+  part has issues, with the messages in a `<title>`. A part that is not
+  working is drawn at 55 % opacity while running. State passed to the view:
+  `built.parts.get(id).runtime.state()` when running and working, otherwise
+  `module.idle(props, values)`.
+- **Range controls.** For each `range` control of a part, while `running`
+  (and also when the part is selected), an HTML slider in a `<foreignObject>`
+  stacked above the part's label: the control's label, the slider, and the
+  value with its unit. Moving it calls `onControl`. `momentary` and `toggle`
+  controls belong to the part's own drawing.
+- **Wires** (`canvas/WireLayer.tsx`), drawn above the board and under the
+  parts' bodies: a cubic curve leaving the terminal straight down and
+  arriving at the hole vertically, 3 px, round caps, on a 5.5 px white
+  underlay so crossings read. Colour: `wire.color` if set, else by net —
+  5V `#E11D48`, 3V3 `#F97316`, GND `#111827`, VIN `#7C2D12`, and for I/O nets
+  a stable pick from `#2563EB #16A34A #EAB308 #9333EA #0891B2 #DB2777 #EA580C`
+  (same net, same colour). A wide transparent stroke makes them easy to
+  click; the selected wire is thicker with a blue halo.
+- **Editing** (only when not `running`):
+  - drag a part's body to move it (move locally while dragging, call
+    `onMovePart` once on release; a click without movement selects);
+  - press a terminal to start a wire: a preview curve follows the pointer and
+    the holes light up — every wirable hole faintly, the holes that suit the
+    terminal's `need` strongly (analog → A0–A5, power → 5V, ground → the three
+    GNDs, sda → A4 and SDA, scl → A5 and SCL, digital/pwm → every numbered
+    pin). Clicking a hole, or releasing the drag over one, calls `onConnect`.
+    Escape or a click on empty canvas cancels;
+  - click a wire or a part to select it; Delete / Backspace calls
+    `onDeleteSelection` (never while typing in an input); Escape deselects.
+- **While running:** no moving, wiring or deleting; pointer events on a part's
+  body go to its view; a rAF loop calls `onFrame()` and then re-renders the
+  parts. Stop the loop when `running` goes false.
+- **Viewport:** drag the empty background to pan, wheel to zoom about the
+  pointer (0.3×–3×), buttons for zoom in, zoom out and fit. Fit once when the
+  canvas first has a size and whenever `fitNonce` changes. Background
+  `#EEF2F8` with a faint dot grid that moves with the viewport.
+- Use pointer events with pointer capture; touch must work (tablets).
+- Put the geometry in pure functions (`canvas/geometry.ts`: terminal
+  positions, wire paths, hit testing, fit-to-content, zoom about a point) and
+  unit-test those; they are the part of the canvas that can be tested here.
+
+### Code-side panels
+
+- `CodeEditor` (CodeMirror 6, C++): line numbers, bracket matching, undo
+  history, Tab indents by two spaces, lint gutter and underlines from
+  `diagnostics`, `reveal` support, light theme matching the app. Controlled
+  without losing the cursor: only replace the document when `value` differs
+  from what the editor holds. Port from `zero1smartboard/src/ui/editor.ts`.
+- `SerialMonitor`: monospace output that sticks to the bottom unless the
+  student scrolled up, an input with Send (Enter sends), a line-ending
+  choice (newline / none), autoscroll toggle, Clear, the baud and the source
+  label. Port the behaviour of `zero1smartboard/src/ui/serial-monitor.ts`.
+- `ConsolePanel`: messages with level colours; a message with a `line` is a
+  button that calls `onJump`. `IssuesPanel`: errors first, then warnings,
+  each clickable; an encouraging empty state ("The wiring looks good.").
+
+### Shell
+
+- `store.ts`: a reducer over `{ project, selection, past, future }` with
+  actions for everything a student can do — add part (from a palette tile:
+  type + optional variant), move, delete, connect, disconnect, set a prop,
+  rename, set a control value, edit code, rename the project, switch mode,
+  load a project, undo, redo. Rules:
+  - a new part gets a unique id, the label `<prefix> <n>` (lowest free n for
+    that prefix), its default props (variant props on top), a free spot on
+    the canvas (rows above the board, left to right, no overlap), and **its
+    power wires**: every `power` terminal to 5V and every `ground` terminal
+    to GND (the hole from `defaultHoleForNet`);
+  - changing a prop that changes the terminals drops wires on terminals that
+    no longer exist and adds power wires for new supply terminals;
+  - connecting replaces the wire already on that terminal;
+  - undo/redo cover circuit changes only — not control positions (they are
+    live, like turning a real knob) and not typing in the editor (CodeMirror
+    has its own history); 100 steps; a drag is one step;
+  - `selectIssues(state)` memoises `checkCircuit`.
+- `ArduinoLab.tsx`: owns the reducer and one `SimSession`; batches serial
+  text and console messages into state at most once per animation frame;
+  keeps the serial buffer bounded (last 200 000 characters); Start runs the
+  current code and circuit, Stop stops; any circuit edit is impossible while
+  running because the canvas is locked. Live syntax check: `transpile()` 700 ms
+  after the last edit feeds `diagnostics`. The bottom tabs show a count badge
+  on Console (errors) and Wiring (issues); a failed Start switches to the tab
+  that explains why.
+- `Palette.tsx`: tiles grouped by `PartDef.category` (Outputs, Inputs,
+  Sensors, Displays, Motion), a search box, each tile a small live drawing of
+  the part (its `PartView` in idle state, scaled) with its name; a type with
+  `variants` shows one tile per variant. Click adds the part. Disabled while
+  running.
+- `Inspector.tsx`: a card over the canvas's top-right corner for the
+  selection. Part: editable name, its props (`PropDef` → select / number /
+  toggle), **one drop-down per terminal** to choose its pin (the wirable
+  holes that suit the terminal, grouped; choosing calls connect, "not
+  connected" disconnects), its issues, Delete. Wire: where it goes, a colour
+  picker (the palette above), Delete.
+- `persistence.ts`: autosave the project to `localStorage` (debounced, key
+  per signed-in user id, `anon` in demo mode), restore on load, "Save"
+  downloads `<name>.rhlab.json`, "Open" reads one back — validate everything
+  read from disk or storage (unknown part types and dangling wires are
+  dropped, never trusted), and never let a bad file crash the page.
+- `ExamplesMenu.tsx`: the examples by group; choosing one asks before
+  replacing unsaved work.
+- The page: `src/app/lab/arduino/page.tsx` renders `<ArduinoLab />`
+  (client component, loaded with `next/dynamic` and `ssr: false` — the editor
+  and the canvas need the browser).
 
 ---
 
