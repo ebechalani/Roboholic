@@ -10,7 +10,15 @@
     "seed": "node scripts/seed.mjs"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.1",
+    "@codemirror/lang-cpp": "^6.0.3",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/lint": "^6.9.7",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.43.15",
+    "blockly": "^12.5.1",
     "clsx": "^2.1.1",
+    "codemirror": "^6.0.2",
     "firebase": "^11.0.0",
     "lucide-react": "^0.394.0",
     "next": "^14.2.33",
@@ -23,12 +31,15 @@
     "@types/nodemailer": "^8.0.1",
     "@types/react": "^18",
     "@types/react-dom": "^18",
+    "@types/w3c-web-serial": "^1.0.9",
     "autoprefixer": "^10.0.1",
+    "avr8js": "^0.21.1",
     "eslint": "^8",
     "eslint-config-next": "^14.2.33",
     "firebase-admin": "^13.0.0",
     "postcss": "^8",
     "tailwindcss": "^3.4.1",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^3.2.7"
   }
 }

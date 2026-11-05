@@ -48,8 +48,18 @@ serviceAccountKey.json
 .firebase/
 firebase-debug.log
 
+# generated account credentials — LOCAL only, never commit
+scripts/*-account.txt
+
 # camp seed scripts — hold coach passwords + parent PII, keep LOCAL only
 scripts/seed-camp-coaches.mjs
 scripts/seed-camp-students.mjs
 scripts/fix-student-passwords.mjs
 scripts/camp-lessons.json
+
+# Arduino Lab compile service — generated toolchain bundle and local caches
+compiler/node_modules
+compiler/bundle
+compiler/.cache
+compiler/public/avr-bundle.tar.gz
+compiler/.vercel
