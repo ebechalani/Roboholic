@@ -6,6 +6,12 @@ const SLEW_DEG_PER_S = 500;
 /** Where the horn sits at power-on: the Servo library's default pulse is the centre position. */
 const INITIAL_ANGLE = 90;
 
+/** Optional settings of a `ServoPeripheral`. */
+export interface ServoOptions {
+  /** Peripheral id. Defaults to the ZERO1 board's `PERIPHERAL_IDS.SERVO`; a board with several servos gives each its own. */
+  id?: string;
+}
+
 /**
  * The SG90 servo plugged into the SERVO header.
  *
@@ -13,9 +19,12 @@ const INITIAL_ANGLE = 90;
  * its pin (`attached`); `null` means `detach()`. The horn does not jump: it
  * slews toward `target` in `tick()` at a realistic speed, and only while the
  * module is plugged in (`connected`) and receiving a signal.
+ *
+ * A servo only listens to its own pin, so a board can carry several of them
+ * as long as each is created with its own `options.id`.
  */
 export class ServoPeripheral implements ServoContract {
-  readonly id = PERIPHERAL_IDS.SERVO;
+  readonly id: string;
   readonly state: ServoState = {
     attached: false,
     target: INITIAL_ANGLE,
@@ -24,7 +33,12 @@ export class ServoPeripheral implements ServoContract {
   };
   private lastTickMs: number | null = null;
 
-  constructor(readonly pin: number) {}
+  constructor(
+    readonly pin: number,
+    options: ServoOptions = {},
+  ) {
+    this.id = options.id ?? PERIPHERAL_IDS.SERVO;
+  }
 
   attach(board: IBoard): void {
     board.on((e) => this.onEvent(e));

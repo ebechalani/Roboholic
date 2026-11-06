@@ -11,6 +11,12 @@ const MIN_DISTANCE_CM = 2;
 const MAX_DISTANCE_CM = 400;
 const DEFAULT_DISTANCE_CM = 50;
 
+/** Optional settings of an `UltrasonicPeripheral`. */
+export interface UltrasonicOptions {
+  /** Peripheral id. Defaults to the ZERO1 board's `PERIPHERAL_IDS.ULTRASONIC`; a board with several sensors gives each its own. */
+  id?: string;
+}
+
 /**
  * The HC-SR04 ultrasonic module plugged into the ULTRASONIC header.
  *
@@ -21,9 +27,13 @@ const DEFAULT_DISTANCE_CM = 50;
  * plugged in and the trigger is recent (60 ms); otherwise it times out with
  * 0, like a missing sensor. The distance and the plug are physical, so
  * `reset()` keeps them.
+ *
+ * A sensor only watches its own trigger pin and answers on its own echo pin,
+ * so a board can carry several of them as long as each is created with its
+ * own `options.id`.
  */
 export class UltrasonicPeripheral implements UltrasonicContract {
-  readonly id = PERIPHERAL_IDS.ULTRASONIC;
+  readonly id: string;
   readonly state: UltrasonicState = {
     distanceCm: DEFAULT_DISTANCE_CM,
     connected: true,
@@ -35,7 +45,10 @@ export class UltrasonicPeripheral implements UltrasonicContract {
   constructor(
     readonly trigPin: number,
     readonly echoPin: number,
-  ) {}
+    options: UltrasonicOptions = {},
+  ) {
+    this.id = options.id ?? PERIPHERAL_IDS.ULTRASONIC;
+  }
 
   attach(board: IBoard): void {
     this.board = board;

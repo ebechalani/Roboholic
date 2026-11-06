@@ -1,0 +1,40 @@
+{
+  "firebaseProjectId": "roboholic-18333",
+  "allowedOrigins": ["https://roboholic.vercel.app", "http://localhost:3000"],
+  "boards": {
+    "uno": {
+      "name": "Arduino UNO",
+      "mcu": "atmega328p",
+      "fCpu": "16000000L",
+      "define": "ARDUINO_AVR_UNO",
+      "variant": "standard",
+      "programMax": 32256,
+      "dataMax": 2048
+    }
+  },
+  "arduinoVersion": "10607",
+  "limits": {
+    "bodyBytes": 150000,
+    "sketchBytes": 100000,
+    "outputBytes": 20000,
+    "compileMs": 30000,
+    "queueMs": 15000,
+    "maxConcurrent": 2,
+    "rate": [
+      { "windowMs": 60000, "max": 10 },
+      { "windowMs": 3600000, "max": 150 }
+    ]
+  },
+  "runtimeRoot": "/tmp/arduino-lab",
+  "toolchain": {
+    "version": "7.3.0-atmel3.6.1-arduino7",
+    "url": "https://downloads.arduino.cc/tools/avr-gcc-7.3.0-atmel3.6.1-arduino7-x86_64-pc-linux-gnu.tar.bz2",
+    "sha256": "bd8c37f6952a2130ac9ee32c53f6a660feb79bee8353c8e289eb60fdcefed91e"
+  },
+  "core": {
+    "version": "1.8.8",
+    "url": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "sha256": "a234c2a43dcd01ce54be665806f183b8e6ec4e966d2e3e0c3358b63023d6390c",
+    "libraries": ["Wire", "EEPROM", "SPI", "SoftwareSerial"]
+  }
+}

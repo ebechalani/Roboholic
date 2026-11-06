@@ -1,7 +1,7 @@
 import type { BoardEvent, IBoard, LedPeripheral as LedContract, LedState } from '../types';
 
 /** Brightness of an LED whose pin is only pulled HIGH by the weak internal pull-up resistor. */
-const PULLUP_GLOW = 0.15;
+export const PULLUP_GLOW = 0.15;
 
 /**
  * A single-colour LED between a pin and GND (through a series resistor).

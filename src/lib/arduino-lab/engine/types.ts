@@ -270,6 +270,12 @@ export interface RgbState {
   b: number;
   /** Number of pixels the sketch declared (the board has 1; extra pixels are ignored). */
   count: number;
+  /**
+   * Displayed colour of every pixel of a ring or strip, packed 0xRRGGBB, first
+   * pixel first. Only there when the part was created with a pixel count; the
+   * single LED of the ZERO1 board has `r`/`g`/`b` alone.
+   */
+  pixels?: number[];
 }
 export interface RgbPeripheral extends Peripheral {
   readonly pin: number;

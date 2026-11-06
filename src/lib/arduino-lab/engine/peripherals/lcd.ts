@@ -10,6 +10,12 @@ const CUSTOM_CHAR_ROWS = 8;
 /** Custom glyphs are 5 pixels wide. */
 const CUSTOM_CHAR_ROW_MASK = 0x1f;
 
+/** Optional settings of an `LcdPeripheral`. */
+export interface LcdOptions {
+  /** Peripheral id. Defaults to the ZERO1 board's `PERIPHERAL_IDS.LCD`; a board with several LCDs gives each its own. */
+  id?: string;
+}
+
 /**
  * The 16x2 character LCD behind its PCF8574 I2C backpack (HD44780 controller).
  *
@@ -28,9 +34,12 @@ const CUSTOM_CHAR_ROW_MASK = 0x1f;
  * sketch calls `backlight()`. The board's physical Backlight slide switch
  * (`backlightSwitch`) is in series with it and, being physical, survives
  * `reset()`.
+ *
+ * Several LCDs can share the I2C bus of one board as long as each has its
+ * own address and is created with its own `options.id`.
  */
 export class LcdPeripheral implements LcdContract {
-  readonly id = PERIPHERAL_IDS.LCD;
+  readonly id: string;
   readonly kind: 'lcd' = 'lcd';
   readonly state: LcdState;
   private board: IBoard | null = null;
@@ -44,7 +53,9 @@ export class LcdPeripheral implements LcdContract {
     address: number = DEFAULT_BOARD_CONFIG.lcdAddress,
     readonly cols = 16,
     readonly rows = 2,
+    options: LcdOptions = {},
   ) {
+    this.id = options.id ?? PERIPHERAL_IDS.LCD;
     this.addr = address;
     this.memory = Array.from({ length: rows }, () => new Array<number>(DDRAM_COLS).fill(BLANK));
     this.state = {

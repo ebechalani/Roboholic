@@ -9,6 +9,12 @@ const MAX_TEMPERATURE_C = 80;
 const MIN_HUMIDITY = 0;
 const MAX_HUMIDITY = 100;
 
+/** Optional settings of a `DhtPeripheral`. */
+export interface DhtOptions {
+  /** Peripheral id. Defaults to the ZERO1 board's `PERIPHERAL_IDS.DHT`; a board with several sensors gives each its own. */
+  id?: string;
+}
+
 /**
  * The DHT22 temperature/humidity module plugged into the DHT22 header.
  *
@@ -16,16 +22,24 @@ const MAX_HUMIDITY = 100;
  * rounded to the sensor's 0.1 resolution and clamped to its range. When the
  * module is unplugged the reads fail (`null`), so the sketch sees `NaN` just
  * like on real hardware. The room does not change on `reset()`.
+ *
+ * A sensor only answers reads of its own data pin, so a board can carry
+ * several of them as long as each is created with its own `options.id`.
  */
 export class DhtPeripheral implements DhtContract {
-  readonly id = PERIPHERAL_IDS.DHT;
+  readonly id: string;
   readonly state: DhtState = {
     temperature: DEFAULT_TEMPERATURE_C,
     humidity: DEFAULT_HUMIDITY,
     connected: true,
   };
 
-  constructor(readonly pin: number) {}
+  constructor(
+    readonly pin: number,
+    options: DhtOptions = {},
+  ) {
+    this.id = options.id ?? PERIPHERAL_IDS.DHT;
+  }
 
   attach(board: IBoard): void {
     board.registerDht(this.pin, () => this.read());
