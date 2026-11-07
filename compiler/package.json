@@ -1,0 +1,23 @@
+{
+  "name": "roboholic-arduino-compiler",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Arduino Lab compile service: turns a sketch into Intel HEX with Arduino's own avr-gcc and core. Holds no secrets.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node dev-server.mjs",
+    "dev:no-auth": "node dev-server.mjs --no-auth",
+    "bundle": "node scripts/prepare.mjs",
+    "local": "node scripts/prepare.mjs --local",
+    "oracle": "node scripts/oracle.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "jose": "^6.2.1",
+    "tar-stream": "^3.1.7",
+    "unbzip2-stream": "^1.4.3"
+  }
+}

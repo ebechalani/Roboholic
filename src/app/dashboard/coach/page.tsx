@@ -153,6 +153,7 @@ function CoachDashboard() {
     { icon: '📈', title: 'Competencies & Reports', text: 'Tick lessons; competencies auto-fill', href: '/dashboard/coach/progress', color: '#10B981', bg: '#ECFDF5' },
     { icon: '🏫', title: 'My Classes', text: 'Students, logins and the day-by-day plan', href: '/dashboard/coach/classes', color: '#2563EB', bg: '#EFF6FF' },
     { icon: '📚', title: 'Curriculum', text: 'Browse every program and lesson', href: '/curriculum', color: '#7C3AED', bg: '#F5F3FF' },
+    { icon: '🔌', title: 'Arduino Lab', text: 'Virtual Arduino: wire parts, write code, run it, upload it', href: '/lab/arduino', color: '#00878F', bg: '#ECFEFF' },
   ];
 
   return (
