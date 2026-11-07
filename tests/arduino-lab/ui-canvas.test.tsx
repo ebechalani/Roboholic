@@ -807,10 +807,10 @@ describe('CircuitCanvas markup', () => {
 
   it('has labelled buttons for zooming and fitting, and says when the circuit is locked', () => {
     const html = render(circuit);
-    for (const label of ['Zoom in', 'Zoom out', 'Show the whole circuit']) {
+    for (const label of ['Zoom in', 'Zoom out', 'Show the whole circuit', 'Show the power wires in full']) {
       expect(html).toContain(`aria-label="${label}"`);
     }
-    expect(count(html, '<button')).toBe(3);
+    expect(count(html, '<button')).toBe(4);
     expect(html).not.toContain('Stop the simulation');
     const running = render(circuit, { running: true });
     expect(running).toContain('Stop the simulation');
@@ -903,7 +903,10 @@ describe('CircuitCanvas markup', () => {
         }
       }
       expect(count(html, 'data-hit="terminal"')).toBe(all.wires.length);
-      expect(count(html, 'data-wire-path="')).toBe(all.wires.length);
+      // Every wire is drawn: the ones to numbered pins in full, the power wires as tidy tagged stubs.
+      expect(count(html, 'data-wire="')).toBe(all.wires.length);
+      const powerWires = all.wires.filter((w) => /^(5V|3V3|VIN|GND)/.test(w.pin)).length;
+      expect(count(html, 'data-wire-path="')).toBe(all.wires.length - powerWires);
       // Nothing runs and nothing is selected: no sliders.
       expect(html).not.toContain('type="range"');
     });

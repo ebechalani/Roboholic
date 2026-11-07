@@ -320,6 +320,8 @@ export const analogSensorPart: PartModule<AnalogSensorState> = {
       labelPrefix: k.labelPrefix,
       description: k.description,
       props: { kind: k.kind },
+      // An LM35 at room temperature reads about 0.25 V: level 51 is 24.9 °C.
+      ...(k.kind === 'temperature' ? { values: { level: 51 } } : {}),
     })),
   },
   build(ctx) {

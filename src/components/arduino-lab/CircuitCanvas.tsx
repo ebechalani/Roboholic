@@ -33,6 +33,8 @@ import { createFrameClock, exceedsDragThreshold, hitOf, isTypingTarget, pressAct
 
 /** Canvas background and the dots of its grid (docs/ARDUINO_LAB.md §10). */
 const BACKGROUND = '#EEF2F8';
+/** localStorage key of the "tidy power wires" choice. */
+const TIDY_POWER_KEY = 'rh-arduino-lab:tidy-power';
 const GRID_DOT = '#C3CDDD';
 const GRID_PITCH = 20;
 
@@ -173,17 +175,41 @@ export default function CircuitCanvas(props: CircuitCanvasProps) {
 
   /** Fit once when the canvas first has a size, and again whenever the shell bumps `fitNonce`. */
   const fitted = useRef<{ nonce: number | undefined } | null>(null);
+  /** The width left for the circuit once the inspector's corner is taken off (never less than half the canvas). */
+  const fitWidth = useCallback(
+    (width: number) => Math.max(width / 2, width - (props.fitInsetRight ?? 0)),
+    [props.fitInsetRight],
+  );
   useEffect(() => {
     if (size.w <= 0 || size.h <= 0) return;
     if (fitted.current && fitted.current.nonce === fitNonce) return;
     fitted.current = { nonce: fitNonce };
-    setView(fitViewport(circuitBounds(latest.current.circuit), size.w, size.h));
-  }, [size.w, size.h, fitNonce]);
+    setView(fitViewport(circuitBounds(latest.current.circuit), fitWidth(size.w), size.h));
+  }, [size.w, size.h, fitNonce, fitWidth]);
 
   const fit = useCallback(() => {
     const el = containerRef.current;
     if (!el) return;
-    setView(fitViewport(circuitBounds(latest.current.circuit), el.clientWidth, el.clientHeight));
+    setView(fitViewport(circuitBounds(latest.current.circuit), fitWidth(el.clientWidth), el.clientHeight));
+  }, [fitWidth]);
+
+  /** Power wires drawn as short labelled stubs (tidy) or as full wires. Remembered per browser. */
+  const [tidyPower, setTidyPower] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(TIDY_POWER_KEY) !== 'off';
+    } catch {
+      return true;
+    }
+  });
+  const toggleTidyPower = useCallback(() => {
+    setTidyPower((on) => {
+      try {
+        window.localStorage.setItem(TIDY_POWER_KEY, on ? 'off' : 'on');
+      } catch {
+        // Private mode or storage disabled: the choice simply lasts for this page.
+      }
+      return !on;
+    });
   }, []);
 
   /** Zoom with a button: about the middle of the canvas. */
@@ -592,6 +618,7 @@ export default function CircuitCanvas(props: CircuitCanvasProps) {
             selectedId={selectedWireId}
             drag={drag}
             editable={!running}
+            tidyPower={tidyPower}
           />
           <PartsLayer
             parts={circuit.parts}
@@ -636,7 +663,14 @@ export default function CircuitCanvas(props: CircuitCanvasProps) {
         ) : null}
       </div>
 
-      <ZoomControls zoom={view.k} onZoomIn={zoomIn} onZoomOut={zoomOut} onFit={fit} />
+      <ZoomControls
+        zoom={view.k}
+        onZoomIn={zoomIn}
+        onZoomOut={zoomOut}
+        onFit={fit}
+        tidyPower={tidyPower}
+        onToggleTidyPower={toggleTidyPower}
+      />
     </div>
   );
 }

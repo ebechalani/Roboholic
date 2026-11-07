@@ -87,6 +87,8 @@ const NO_MESSAGES: readonly ConsoleMessage[] = [];
 
 /** How long after the last keystroke the sketch is checked for mistakes. */
 const LINT_DELAY_MS = 700;
+/** The inspector card is w-72 (288 px) with a 12 px margin: fitting keeps the circuit out from under it. */
+const INSPECTOR_INSET = 288 + 24;
 /** How long after the last change the project is autosaved. */
 const AUTOSAVE_DELAY_MS = 600;
 /** How long a notice stays. */
@@ -713,6 +715,7 @@ function LabScreen({ storageKey }: { storageKey: string }) {
         onControl={onControl}
         onResetBoard={onResetBoard}
         fitNonce={state.fitNonce}
+        fitInsetRight={selection ? INSPECTOR_INSET : 0}
       />
     ),
     [
@@ -723,6 +726,7 @@ function LabScreen({ storageKey }: { storageKey: string }) {
       running,
       built,
       state.fitNonce,
+      selection,
       onFrame,
       onSelect,
       onMovePart,

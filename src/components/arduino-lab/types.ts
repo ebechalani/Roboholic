@@ -55,6 +55,11 @@ export interface CircuitCanvasProps {
    * an example). The canvas also fits once when it first has a size.
    */
   fitNonce?: number;
+  /**
+   * Screen pixels along the right edge that something else covers (the
+   * inspector card): fitting keeps the circuit out from under it.
+   */
+  fitInsetRight?: number;
 }
 
 // ---------------------------------------------------------------------------

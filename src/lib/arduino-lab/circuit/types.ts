@@ -138,6 +138,8 @@ export interface PartVariant {
   description: string;
   /** Settings the new part starts with (merged over the type's defaults). */
   props: PartProps;
+  /** Control positions the new part starts with (a temperature sensor starts at room temperature, not 250 °C). */
+  values?: PartValues;
 }
 
 export interface PartDef {

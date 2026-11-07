@@ -223,11 +223,15 @@ function supplyWires(partId: string, terminals: readonly TerminalDef[], existing
   return wires;
 }
 
-/** The settings a part made from a palette tile starts with. */
-function startingProps(def: PartDef, variantName: string | undefined): { props: PartProps; labelPrefix: string } {
+/** The settings, control positions and name prefix a part made from a palette tile starts with. */
+function startingProps(
+  def: PartDef,
+  variantName: string | undefined,
+): { props: PartProps; values: PartValues; labelPrefix: string } {
   const variant = variantName === undefined ? undefined : def.variants?.find((v) => v.name === variantName);
   return {
     props: { ...defaultProps(def), ...(variant?.props ?? {}) },
+    values: { ...defaultValues(def), ...(variant?.values ?? {}) },
     labelPrefix: variant?.labelPrefix ?? def.labelPrefix,
   };
 }
@@ -237,7 +241,7 @@ function addPart(state: LabState, partType: string, variantName: string | undefi
   if (!def) return state;
   const circuit = state.project.circuit;
 
-  const { props, labelPrefix } = startingProps(def, variantName);
+  const { props, values: starting, labelPrefix } = startingProps(def, variantName);
   const id = freeId(`${def.type}-`, new Set(circuit.parts.map((p) => p.id)));
   const label = freeLabel(labelPrefix, new Set(circuit.parts.map((p) => p.label)));
   const spot = findFreeSpot(circuit, def, label);
@@ -248,7 +252,7 @@ function addPart(state: LabState, partType: string, variantName: string | undefi
     parts: [...circuit.parts, part],
     wires: [...circuit.wires, ...supplyWires(id, def.terminals(props), circuit.wires)],
   };
-  const values = { ...state.project.values, [id]: defaultValues(def) };
+  const values = { ...state.project.values, [id]: starting };
   const committed = commit(state, next, values, { kind: 'part', id });
   return { ...committed, fitNonce: state.fitNonce + 1 };
 }
