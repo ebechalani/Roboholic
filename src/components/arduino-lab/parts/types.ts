@@ -25,5 +25,5 @@ export interface PartViewProps<S = unknown> {
   onControl(key: string, value: number | boolean): void;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- each view narrows the state it draws
+/** `S` defaults to `any` because each view narrows the state it draws. */
 export type PartView<S = any> = (props: PartViewProps<S>) => ReactElement | null;

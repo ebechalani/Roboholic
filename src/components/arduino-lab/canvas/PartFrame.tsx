@@ -77,12 +77,12 @@ class PartBoundary extends Component<BoundaryProps, { failed: boolean }> {
 }
 
 /** The module's idle state; a module whose `idle` throws is drawn from an empty state rather than crashing. */
-function idleState(module: PartModule | undefined, props: PartProps, values: PartValues): unknown {
-  if (!module) return null;
+function idleState(partMod: PartModule | undefined, props: PartProps, values: PartValues): unknown {
+  if (!partMod) return null;
   try {
-    return module.idle(props, values);
+    return partMod.idle(props, values);
   } catch (err) {
-    console.error(`idle state of part '${module.def.type}' could not be made`, err);
+    console.error(`idle state of part '${partMod.def.type}' could not be made`, err);
     return {};
   }
 }
@@ -267,8 +267,8 @@ function PartFrame({
   wiringTerminal,
   onControl,
 }: PartFrameProps) {
-  const module = partModule(part.type);
-  const def = module?.def;
+  const partMod = partModule(part.type);
+  const def = partMod?.def;
   const size = def?.size ?? UNKNOWN_PART_SIZE;
 
   const props = useMemo(() => (def ? effectiveProps(def, part) : part.props), [def, part]);
@@ -278,7 +278,7 @@ function PartFrame({
     () => (def ? def.controls.filter((c): c is RangeControl => c.kind === 'range') : NO_RANGES),
     [def],
   );
-  const idle = useMemo(() => idleState(module, props, vals), [module, props, vals]);
+  const idle = useMemo(() => idleState(partMod, props, vals), [partMod, props, vals]);
   const control = useCallback(
     (key: string, value: number | boolean) => onControl(part.id, key, value),
     [onControl, part.id],

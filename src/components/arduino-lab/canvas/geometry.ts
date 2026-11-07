@@ -185,10 +185,10 @@ export function partSize(part: Part, lookup: ModuleLookup = partModule): { w: nu
  * the canvas down with it).
  */
 export function partTerminals(part: Part, lookup: ModuleLookup = partModule): TerminalDef[] {
-  const module = lookup(part.type);
-  if (!module) return [];
+  const partMod = lookup(part.type);
+  if (!partMod) return [];
   try {
-    return module.def.terminals(effectiveProps(module.def, part));
+    return partMod.def.terminals(effectiveProps(partMod.def, part));
   } catch (err) {
     console.error(`terminals of part '${part.type}' could not be listed`, err);
     return [];

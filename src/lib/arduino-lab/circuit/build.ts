@@ -57,9 +57,9 @@ export function effectiveValues(def: PartDef, values: PartValues | undefined): P
 
 /** Every terminal of a part with the wire, hole and net it is connected to. */
 export function resolveTerminals(circuit: Circuit, part: Part): ResolvedTerminal[] {
-  const module = partModule(part.type);
-  if (!module) return [];
-  const terminals = module.def.terminals(effectiveProps(module.def, part));
+  const partMod = partModule(part.type);
+  if (!partMod) return [];
+  const terminals = partMod.def.terminals(effectiveProps(partMod.def, part));
   return terminals.map((def) => {
     // A terminal takes one wire; if a broken project has several, the first one counts.
     const wire = circuit.wires.find((w) => w.part === part.id && w.terminal === def.id) ?? null;
@@ -150,8 +150,8 @@ export function checkCircuit(circuit: Circuit): CircuitIssue[] {
   const users = new Map<NetId, { part: Part; def: TerminalDef }[]>();
 
   for (const part of circuit.parts) {
-    const module = partModule(part.type);
-    if (!module) {
+    const partMod = partModule(part.type);
+    if (!partMod) {
       issues.push({ severity: 'error', message: `${part.label}: this kind of part is not supported here.`, partId: part.id });
       continue;
     }
@@ -164,13 +164,13 @@ export function checkCircuit(circuit: Circuit): CircuitIssue[] {
         users.set(t.net, list);
       }
     }
-    if (module.check) {
+    if (partMod.check) {
       const byId = new Map(resolved.map((t) => [t.def.id, t]));
       const net = (terminal: string) => byId.get(terminal)?.net ?? null;
-      const extra = module.check({
+      const extra = partMod.check({
         circuit,
         part,
-        props: effectiveProps(module.def, part),
+        props: effectiveProps(partMod.def, part),
         net,
         pin: (terminal: string) => {
           const n = net(terminal);
@@ -235,9 +235,9 @@ export function buildCircuit(
   const parts = new Map<string, BuiltPart>();
 
   for (const part of circuit.parts) {
-    const module = partModule(part.type);
-    if (!module) continue;
-    const built: BuiltPart = { part, module, working: false, runtime: null };
+    const partMod = partModule(part.type);
+    if (!partMod) continue;
+    const built: BuiltPart = { part, module: partMod, working: false, runtime: null };
     parts.set(part.id, built);
     if (!partWorks(issues, part.id)) continue;
 
@@ -246,8 +246,8 @@ export function buildCircuit(
     const ctx: BuildContext = {
       board,
       part,
-      props: effectiveProps(module.def, part),
-      values: effectiveValues(module.def, values[part.id]),
+      props: effectiveProps(partMod.def, part),
+      values: effectiveValues(partMod.def, values[part.id]),
       net,
       pin: (terminal: string) => {
         const n = net(terminal);
@@ -255,7 +255,7 @@ export function buildCircuit(
       },
     };
     try {
-      const runtime = module.build(ctx);
+      const runtime = partMod.build(ctx);
       for (const p of runtime.peripherals) board.addPeripheral(p);
       built.runtime = runtime;
       built.working = true;
