@@ -91,15 +91,24 @@ export function isReady(root) {
 
 /**
  * Where the packed bundle is, in order of preference: ARDUINO_LAB_BUNDLE, the
- * file packaged with the function, or the copy served by this deployment.
+ * file packaged with the function, the copy served by this deployment, and
+ * the copy served on the project's production domain (a deployment's own URL
+ * may be behind Vercel's deployment protection; the production domain is not).
  */
 function bundleSources() {
   const sources = [];
   if (process.env.ARDUINO_LAB_BUNDLE) sources.push({ file: path.resolve(process.env.ARDUINO_LAB_BUNDLE) });
   sources.push({ file: path.join(serviceDir, 'bundle', 'avr-bundle.tar.gz') });
-  if (process.env.VERCEL_URL) sources.push({ url: `https://${process.env.VERCEL_URL}/avr-bundle.tar.gz` });
+  for (const host of [process.env.VERCEL_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL]) {
+    if (host && !sources.some((source) => source.url === `https://${host}/avr-bundle.tar.gz`)) {
+      sources.push({ url: `https://${host}/avr-bundle.tar.gz` });
+    }
+  }
   return sources;
 }
+
+/** How long fetching the bundle over the network may take. */
+const FETCH_TIMEOUT_MS = 30_000;
 
 /**
  * Unpack the bundle into `root` (bundle mode). Unpacks into a sibling
@@ -111,21 +120,28 @@ async function unpackBundle(root, log) {
   if (isReady(root)) return;
   const sources = bundleSources();
   let file = null;
+  let downloaded = null;
   for (const source of sources) {
     if (source.file && existsSync(source.file)) {
       file = source.file;
       break;
     }
     if (source.url) {
-      const downloaded = path.join(os.tmpdir(), `avr-bundle-${process.pid}.tar.gz`);
+      const target = path.join(os.tmpdir(), `avr-bundle-${process.pid}.tar.gz`);
       log(`toolchain: fetching ${source.url}`);
-      const response = await fetch(source.url);
-      if (!response.ok || !response.body) {
-        log(`toolchain: ${source.url} answered ${response.status}`);
+      try {
+        const response = await fetch(source.url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+        if (!response.ok || !response.body) {
+          log(`toolchain: ${source.url} answered ${response.status}`);
+          continue;
+        }
+        await pipeline(Readable.fromWeb(response.body), createWriteStream(target));
+      } catch (error) {
+        rmSync(target, { force: true });
+        log(`toolchain: ${source.url} failed: ${error instanceof Error ? error.message : error}`);
         continue;
       }
-      await pipeline(Readable.fromWeb(response.body), createWriteStream(downloaded));
-      file = downloaded;
+      file = downloaded = target;
       break;
     }
   }
@@ -137,16 +153,22 @@ async function unpackBundle(root, log) {
   const staging = `${root}.unpacking-${process.pid}`;
   rmSync(staging, { recursive: true, force: true });
   const started = Date.now();
-  const { files, bytes } = await untar(file, staging);
-  if (!existsSync(path.join(staging, 'manifest.json'))) throw new Error(`${file} holds no manifest.json`);
-  mkdirSync(path.dirname(root), { recursive: true });
   try {
+    const { files, bytes } = await untar(file, staging);
+    if (!existsSync(path.join(staging, 'manifest.json'))) throw new Error(`${file} holds no manifest.json`);
+    mkdirSync(path.dirname(root), { recursive: true });
     if (existsSync(root) && !isReady(root)) rmSync(root, { recursive: true, force: true });
-    if (!existsSync(root)) renameSync(staging, root);
+    try {
+      if (!existsSync(root)) renameSync(staging, root);
+    } catch (error) {
+      // Another process renamed its own copy into place first: use that one.
+      if (!isReady(root)) throw error;
+    }
+    log(`toolchain: unpacked ${files} files, ${bytes} bytes to ${root} in ${Date.now() - started} ms`);
   } finally {
     rmSync(staging, { recursive: true, force: true });
+    if (downloaded) rmSync(downloaded, { force: true });
   }
-  log(`toolchain: unpacked ${files} files, ${bytes} bytes to ${root} in ${Date.now() - started} ms`);
 }
 
 let loading = null;

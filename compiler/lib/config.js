@@ -10,13 +10,14 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const read = (name) => JSON.parse(readFileSync(new URL(`../${name}`, import.meta.url), 'utf8'));
+// Literal `new URL(...)` paths, so Vercel's file tracing packages both files with the functions.
+const read = (url) => JSON.parse(readFileSync(url, 'utf8'));
 
 /** The contents of config.json. */
-export const config = read('config.json');
+export const config = read(new URL('../config.json', import.meta.url));
 
 /** The pinned libraries, in the order libraries.json lists them. */
-export const pinnedLibraries = read('libraries.json').libraries;
+export const pinnedLibraries = read(new URL('../libraries.json', import.meta.url)).libraries;
 
 /** Absolute path of the `compiler/` directory. */
 export const serviceDir = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]+$/, '');

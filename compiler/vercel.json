@@ -1,0 +1,23 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm install && node scripts/prepare.mjs",
+  "outputDirectory": "public",
+  "functions": {
+    "api/compile.js": {
+      "includeFiles": "bundle/**",
+      "maxDuration": 60,
+      "memory": 1024
+    },
+    "api/health.js": {
+      "includeFiles": "bundle/manifest.json",
+      "maxDuration": 10
+    }
+  },
+  "headers": [
+    {
+      "source": "/avr-bundle.tar.gz",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }]
+    }
+  ]
+}

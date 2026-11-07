@@ -14,8 +14,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fetchVerified, packTarGz, untar, unzip } from './archive.js';
 import { buildTree, walk } from './build.js';
-import { config, pinnedLibraries, serviceDir } from './config.js';
+import { boardFor, config, pinnedLibraries, serviceDir } from './config.js';
 import { program } from './exec.js';
+import { compileSketch } from './pipeline.js';
+import { loadManifest } from './toolchain.js';
 
 const GCC_VERSION = '7.3.0';
 
@@ -102,7 +104,8 @@ export function toolchainKeeps(rel) {
   if (rel.startsWith(`${gccLib}/`)) {
     const inner = rel.slice(gccLib.length + 1);
     if (inner.startsWith('avr5/')) return true;
-    if (inner === 'device-specs/specs-atmega328p') return true;
+    // lto-wrapper runs the driver again with -mmcu=avr5, which reads the family's specs.
+    if (inner === 'device-specs/specs-atmega328p' || inner === 'device-specs/specs-avr5') return true;
     if (inner.startsWith('include/') || inner.startsWith('include-fixed/')) return true;
     return false;
   }
@@ -148,6 +151,33 @@ export function bundleKeeps(rel) {
   return false;
 }
 
+/** A sketch that uses the core and links a library, for checkTree. */
+const CHECK_SKETCH = [
+  '#include <Wire.h>',
+  'void setup() { Serial.begin(9600); Wire.begin(); pinMode(13, OUTPUT); }',
+  'void loop() { digitalWrite(13, !digitalRead(13)); Serial.println(millis()); delay(500); }',
+  '',
+].join('\n');
+
+/**
+ * Compile and link a sketch with the tree at `root` through the real
+ * pipeline; throws unless a HEX comes out.
+ */
+export async function checkTree(root, log = () => {}) {
+  const toolchain = loadManifest(root);
+  const outcome = await compileSketch({
+    sketch: CHECK_SKETCH,
+    board: boardFor('uno'),
+    toolchain,
+    limits: { ...config.limits, compileMs: 120_000 },
+    jobsDir: path.join(os.tmpdir(), 'arduino-lab-check'),
+  });
+  if (outcome.kind !== 'ok') {
+    throw new Error(`The pruned tree at ${root} cannot build a sketch: ${JSON.stringify(outcome).slice(0, 2000)}`);
+  }
+  log(`checked  the pruned tree builds a sketch (${outcome.sizes.program} bytes of program) in ${outcome.ms} ms`);
+}
+
 /**
  * Build the Linux bundle: download, unpack, build and pack.
  *
@@ -177,11 +207,18 @@ export async function prepareBundle({
   await buildTree({ mode: 'bundle', root, toolchainDir, coreDir, librariesDir, buildDir: path.join(root, 'build'), log });
   log(`built core and libraries in ${Date.now() - buildStarted} ms`);
 
+  // Prune the tree to exactly what the bundle holds and prove it still builds a sketch, so that a
+  // file missing from bundleKeeps fails this install step instead of every request of the deployment.
   const entries = walk(root, { keep: bundleKeeps });
+  const kept = new Set(entries);
+  for (const rel of walk(root)) if (!kept.has(rel)) rmSync(path.join(root, ...rel.split('/')), { force: true });
+  await checkTree(root, log);
   const packStarted = Date.now();
   const { files, bytes } = await packTarGz(root, entries, outFile);
   const packedBytes = statSync(outFile).size;
   log(`packed ${files} files, ${bytes} bytes unpacked -> ${outFile} (${packedBytes} bytes) in ${Date.now() - packStarted} ms`);
+  // /api/health reads this copy: it says what the bundle holds without unpacking it.
+  copyFileSync(path.join(root, 'manifest.json'), path.join(path.dirname(outFile), 'manifest.json'));
   if (publicFile) {
     mkdirSync(path.dirname(publicFile), { recursive: true });
     copyFileSync(outFile, publicFile);

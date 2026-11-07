@@ -13,7 +13,7 @@
     "bundle": "node scripts/prepare.mjs",
     "local": "node scripts/prepare.mjs --local",
     "oracle": "node scripts/oracle.mjs",
-    "test": "node --test test/"
+    "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
     "jose": "^6.2.1",
