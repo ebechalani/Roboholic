@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { CSSProperties, ChangeEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
-import { AlertCircle, CheckCircle, ChevronDown, ChevronUp, RefreshCw, X } from 'lucide-react';
+import { AlertCircle, CheckCircle, ChevronDown, ChevronUp, Cpu, RefreshCw, Usb, X } from 'lucide-react';
 import { useAuth } from '@/lib/auth/AuthProvider';
 import { blankPreset, zero1Preset } from '@/lib/arduino-lab/circuit/presets';
 import type { BuiltCircuit } from '@/lib/arduino-lab/circuit/types';
@@ -10,8 +10,9 @@ import type { ConsoleMessage, Diagnostic } from '@/lib/arduino-lab/engine/types'
 import { transpile } from '@/lib/arduino-lab/engine/transpiler';
 import { EXAMPLES, type LabExample } from '@/lib/arduino-lab/examples';
 import { blankProject, type LabMode, type LabProject } from '@/lib/arduino-lab/project';
-import { createSimSession } from '@/lib/arduino-lab/sim/session';
+import { createSimSession, detectBaud } from '@/lib/arduino-lab/sim/session';
 import type { SimSession, SimStatus } from '@/lib/arduino-lab/sim/types';
+import { describeUploadFailure, openBoardMonitor, portLabel, type BoardMonitor, type SerialPortLike } from '@/lib/arduino-lab/upload';
 import BlocksEditor from './BlocksEditor';
 import CircuitCanvas from './CircuitCanvas';
 import CodeEditor from './CodeEditor';
@@ -54,6 +55,7 @@ import {
   type LabState,
 } from './store';
 import type { Selection } from './types';
+import { boardMonitorBaud, boardMonitorNote, type BoardMonitorState } from './upload/model';
 
 // ---------------------------------------------------------------------------
 // Small pieces
@@ -82,6 +84,13 @@ interface SimView {
 }
 
 const IDLE_SIM: SimView = { status: 'idle', built: null, baud: null };
+
+/** The real board's Serial Monitor, while the Serial Monitor panel shows the board instead of the simulator. */
+interface BoardView {
+  state: BoardMonitorState;
+  baud: number;
+  portName: string;
+}
 const NO_DIAGNOSTICS: readonly Diagnostic[] = [];
 const NO_MESSAGES: readonly ConsoleMessage[] = [];
 
@@ -188,6 +197,9 @@ function LabScreen({ storageKey }: { storageKey: string }) {
   const [bottomTab, setBottomTab] = useState<BottomTab>('serial');
   const [showBlocksCode, setShowBlocksCode] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [boardView, setBoardView] = useState<BoardView | null>(null);
+  /** What the real board printed; kept apart from the simulator's `serialText`. */
+  const [boardText, setBoardText] = useState('');
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [prefs, setPrefs] = useState<LabPrefs>(() => loadPrefs());
@@ -210,6 +222,12 @@ function LabScreen({ storageKey }: { storageKey: string }) {
   const outputRef = useRef<OutputBuffer | null>(null);
   if (outputRef.current === null) outputRef.current = new OutputBuffer();
   const output = outputRef.current;
+  const boardOutputRef = useRef<OutputBuffer | null>(null);
+  if (boardOutputRef.current === null) boardOutputRef.current = new OutputBuffer();
+  const boardOutput = boardOutputRef.current;
+  const boardMonitorRef = useRef<BoardMonitor | null>(null);
+  /** Goes up whenever the board monitor is closed, so an older open that finishes late is dropped. */
+  const boardTokenRef = useRef(0);
   const frameRef = useRef<number | null>(null);
   const noticeId = useRef(0);
   const revealNonce = useRef(0);
@@ -231,7 +249,9 @@ function LabScreen({ storageKey }: { storageKey: string }) {
     const { serial, messages } = output.take();
     if (serial.length > 0) setSerialText((text) => appendSerial(text, serial));
     if (messages.length > 0) setConsoleMessages((list) => appendMessages(list, messages));
-  }, [output]);
+    const fromBoard = boardOutput.take().serial;
+    if (fromBoard.length > 0) setBoardText((text) => appendSerial(text, fromBoard));
+  }, [output, boardOutput]);
 
   const scheduleFlush = useCallback(() => {
     if (frameRef.current !== null) return;
@@ -255,6 +275,90 @@ function LabScreen({ storageKey }: { storageKey: string }) {
     output.clearSerial();
     setSerialText('');
   }, [output]);
+
+  // -------------------------------------------------------------------------
+  // The real board's Serial Monitor (after an upload). Its text is kept apart
+  // from the simulator's, so going back shows the simulator's text again.
+  // -------------------------------------------------------------------------
+
+  /** Stop listening to the board and show the simulator again. Resolves once the port is free for an upload. */
+  const closeBoardMonitor = useCallback(async () => {
+    boardTokenRef.current += 1;
+    const monitor = boardMonitorRef.current;
+    boardMonitorRef.current = null;
+    boardOutput.clearSerial();
+    if (aliveRef.current) setBoardView(null);
+    if (monitor) await monitor.close();
+  }, [boardOutput]);
+
+  /** Listen to the board on `port` at the sketch's speed, in the Serial Monitor tab. */
+  const openBoardSerial = useCallback(
+    async (port: SerialPortLike) => {
+      await closeBoardMonitor();
+      if (!aliveRef.current) return;
+      boardTokenRef.current += 1;
+      const token = boardTokenRef.current;
+      const current = (): boolean => aliveRef.current && token === boardTokenRef.current;
+      const baud = boardMonitorBaud(detectBaud(stateRef.current.project.code));
+      setBoardText('');
+      setBoardView({ state: 'opening', baud, portName: portLabel(port) });
+      setBottomTab('serial');
+      setPrefs((p) => (p.codeHidden ? { ...p, codeHidden: false } : p));
+      try {
+        const monitor = await openBoardMonitor(
+          port,
+          baud,
+          (text) => {
+            if (!current()) return;
+            boardOutput.pushSerial(text);
+            scheduleFlush();
+          },
+          (error) => {
+            if (!current()) return;
+            const lost = boardMonitorRef.current;
+            boardMonitorRef.current = null;
+            void lost?.close();
+            setBoardView((view) => (view ? { ...view, state: 'lost' } : view));
+            pushConsole({ level: 'error', text: `${error.message} ${error.hint}`.trim() });
+          },
+        );
+        if (!current()) {
+          void monitor.close();
+          return;
+        }
+        boardMonitorRef.current = monitor;
+        setBoardView((view) => (view ? { ...view, state: 'open' } : view));
+      } catch (error) {
+        if (!current()) return;
+        const { message, hint } = describeUploadFailure(error);
+        setBoardView(null);
+        pushConsole({ level: 'error', text: `${message} ${hint}`.trim() });
+        say('problem', `${message} ${hint}`.trim());
+      }
+    },
+    [closeBoardMonitor, boardOutput, scheduleFlush, pushConsole, say],
+  );
+
+  const sendBoardSerial = useCallback((text: string) => {
+    // A failed write means the cable came out: the monitor's onLost says so.
+    void boardMonitorRef.current?.write(text).catch(() => undefined);
+  }, []);
+
+  const clearBoardText = useCallback(() => {
+    boardOutput.clearSerial();
+    setBoardText('');
+  }, [boardOutput]);
+
+  // The port is released when the screen goes away.
+  useEffect(
+    () => () => {
+      boardTokenRef.current += 1;
+      const monitor = boardMonitorRef.current;
+      boardMonitorRef.current = null;
+      void monitor?.close();
+    },
+    [],
+  );
 
   // -------------------------------------------------------------------------
   // The simulator session: one for the life of the screen
@@ -313,6 +417,8 @@ function LabScreen({ storageKey }: { storageKey: string }) {
     clearConsole();
     clearSerial();
     try {
+      // The Serial Monitor shows the simulator again while the simulation runs.
+      await closeBoardMonitor();
       const result = await session.start({ code, circuit, values });
       if (!aliveRef.current) return;
       if (!result.ok) {
@@ -342,7 +448,7 @@ function LabScreen({ storageKey }: { storageKey: string }) {
       startingRef.current = false;
       if (aliveRef.current) setStarting(false);
     }
-  }, [clearConsole, clearSerial, pushConsole, jumpToLine]);
+  }, [clearConsole, clearSerial, closeBoardMonitor, pushConsole, jumpToLine]);
 
   const stop = useCallback(() => {
     void sessionRef.current?.stop();
@@ -726,7 +832,6 @@ function LabScreen({ storageKey }: { storageKey: string }) {
       running,
       built,
       state.fitNonce,
-      selection,
       onFrame,
       onSelect,
       onMovePart,
@@ -797,15 +902,33 @@ function LabScreen({ storageKey }: { storageKey: string }) {
       tone: 'red',
       countWords: '',
       panel: (
-        <SerialMonitor
-          text={serialText}
-          baud={sim.baud}
-          canSend={running}
-          onSend={sendSerial}
-          onClear={clearSerial}
-          source="simulator"
-          className="h-full w-full"
-        />
+        <div className="flex h-full min-h-0 w-full flex-col">
+          {boardView && (
+            <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-blue-100 bg-blue-50 px-3 py-1.5 text-xs text-blue-900">
+              <Usb size={13} className="shrink-0" aria-hidden="true" />
+              <span aria-live="polite" className="min-w-0 flex-1">
+                {boardMonitorNote(boardView.state, boardView.portName)}
+              </span>
+              <button
+                type="button"
+                onClick={() => void closeBoardMonitor()}
+                className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-blue-200 bg-white px-2 font-bold text-blue-700 hover:bg-blue-100 ${FOCUS}`}
+              >
+                <Cpu size={13} aria-hidden="true" />
+                Back to the simulator
+              </button>
+            </div>
+          )}
+          <SerialMonitor
+            text={boardView ? boardText : serialText}
+            baud={boardView ? boardView.baud : sim.baud}
+            canSend={boardView ? boardView.state === 'open' : running}
+            onSend={boardView ? sendBoardSerial : sendSerial}
+            onClear={boardView ? clearBoardText : clearSerial}
+            source={boardView ? 'board' : 'simulator'}
+            className="min-h-0 w-full flex-1"
+          />
+        </div>
       ),
     },
     {
@@ -1008,6 +1131,8 @@ function LabScreen({ storageKey }: { storageKey: string }) {
           onClose={closeUpload}
           onConsole={pushConsole}
           onJump={jumpToLine}
+          onBeforeUpload={closeBoardMonitor}
+          onOpenMonitor={openBoardSerial}
         />
       </div>
     </div>

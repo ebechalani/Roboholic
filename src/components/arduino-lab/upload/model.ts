@@ -186,6 +186,33 @@ export function offerLabel(why: PortOffer<unknown>['why']): string {
 }
 
 // ---------------------------------------------------------------------------
+// The real board's Serial Monitor
+// ---------------------------------------------------------------------------
+
+/** Speed the board's Serial Monitor opens at when the sketch never calls `Serial.begin` (the Arduino IDE's default). */
+export const DEFAULT_MONITOR_BAUD = 9600;
+
+/** The speed to listen to the board at: what the sketch passes to `Serial.begin`, else 9600. */
+export function boardMonitorBaud(detected: number | null): number {
+  return detected !== null && Number.isFinite(detected) && detected > 0 ? detected : DEFAULT_MONITOR_BAUD;
+}
+
+/** Where the board's Serial Monitor is: being opened, listening, or cut off (the cable came out). */
+export type BoardMonitorState = 'opening' | 'open' | 'lost';
+
+/** The line above the Serial Monitor while it shows the real board. */
+export function boardMonitorNote(state: BoardMonitorState, portName: string): string {
+  switch (state) {
+    case 'opening':
+      return `Connecting to your board (${portName}). The sketch restarts when the monitor opens.`;
+    case 'open':
+      return `Showing what your board prints (${portName}).`;
+    case 'lost':
+      return 'The board is no longer connected. Check the USB cable, then upload again to listen to it.';
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Sizes
 // ---------------------------------------------------------------------------
 

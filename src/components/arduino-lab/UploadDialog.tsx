@@ -84,6 +84,7 @@ export interface UploadDialogViewProps {
   /** The big button: `port` is the offered port, or null to open the browser's list. */
   onStart(port: SerialPortLike | null): void;
   onCancel(): void;
+  /** "Try again" after a failure: starts over at once, with the same port when there is one. */
   onRetry(): void;
   onErrorClick(line: number): void;
   onOpenMonitor(): void;
@@ -309,7 +310,7 @@ export function UploadDialogView({
       {phase.kind === 'working' && (
         <div className="flex flex-wrap items-center justify-end gap-2">
           {cancel === 'abort' ? (
-            <button type="button" onClick={onCancel} className={BUTTON_PLAIN}>
+            <button type="button" autoFocus onClick={onCancel} className={BUTTON_PLAIN}>
               Cancel
             </button>
           ) : (
@@ -323,7 +324,7 @@ export function UploadDialogView({
       {phase.kind === 'errors' && (
         <div>
           <h3 className="mb-1 text-sm font-bold text-red-800">The sketch has mistakes, so it was not sent</h3>
-          <p className="mb-2 text-xs text-gray-500">Click a line to go to it in your code.</p>
+          <p className="mb-2 text-xs text-gray-500">Click a line to go to it in your code. Fix the mistakes, then press Upload again.</p>
           <ul className="mb-4 max-h-48 divide-y divide-red-100 overflow-y-auto rounded-xl border border-red-200 bg-red-50">
             {phase.errors.map((error, index) => (
               <li key={index} className="px-3 py-2 text-sm text-red-900">
@@ -344,12 +345,8 @@ export function UploadDialogView({
             ))}
           </ul>
           <div className="flex flex-wrap justify-end gap-2">
-            <button type="button" onClick={onClose} className={BUTTON_PLAIN}>
+            <button type="button" autoFocus onClick={onClose} className={BUTTON_PLAIN}>
               Close
-            </button>
-            <button type="button" autoFocus onClick={onRetry} className={BUTTON_PRIMARY}>
-              <RefreshCw size={15} aria-hidden="true" />
-              Try again
             </button>
           </div>
         </div>
@@ -364,7 +361,16 @@ export function UploadDialogView({
               <p className="text-red-800">{phase.hint}</p>
             </div>
           </div>
-          <div className="flex flex-wrap justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {offer && (
+              <button
+                type="button"
+                onClick={() => onStart(null)}
+                className={`mr-auto rounded text-sm font-bold text-blue-700 hover:underline ${FOCUS}`}
+              >
+                Choose another port
+              </button>
+            )}
             <button type="button" onClick={onClose} className={BUTTON_PLAIN}>
               Close
             </button>
@@ -461,8 +467,10 @@ export default function UploadDialog({ open, code, onClose, onConsole, onJump, o
       busyRef.current = true;
       const controller = new AbortController();
       abortRef.current = controller;
-      /** The dialog was closed or Cancel pressed: stop quietly. */
-      const stopped = (): boolean => controller.signal.aborted || !aliveRef.current;
+      /** The dialog was closed or Cancel pressed before `uploadSketch` started: go to the `catch` below. */
+      const checkStopped = (): void => {
+        if (controller.signal.aborted) throw new Error('cancelled');
+      };
       const target = boardById(boardId) ?? UNO_BOARD;
       let usePort: SerialPortLike | null = chosen;
       let last: UploadStatus | null = null;
@@ -471,15 +479,16 @@ export default function UploadDialog({ open, code, onClose, onConsole, onJump, o
           // The browser shows its port list only right after a click: ask before anything else.
           setPhase({ kind: 'port' });
           usePort = await requestBoardPort();
-          if (stopped()) return;
         }
+        if (!aliveRef.current) return;
+        checkStopped();
         setPort(usePort);
         setPhase({ kind: 'working', status: { stage: 'compile', done: 0, total: 1 } });
         // A port has one user at a time: the board's Serial Monitor must let go of it first.
         await onBeforeUpload?.();
-        if (stopped()) return;
+        checkStopped();
         const token = await compileToken();
-        if (stopped()) return;
+        checkStopped();
         const outcome = await uploadSketch({
           code,
           board: target,
@@ -532,7 +541,8 @@ export default function UploadDialog({ open, code, onClose, onConsole, onJump, o
     onClose();
   }, [onClose]);
 
-  const onRetry = useCallback(() => setPhase(IDLE_PHASE), []);
+  // Try again straight away (this is a click, so the browser's port list may open): the same port, or the list.
+  const onRetry = useCallback(() => void run(portToOffer(remembered, port)?.port ?? null), [run, remembered, port]);
 
   const onErrorClick = useCallback(
     (line: number) => {
