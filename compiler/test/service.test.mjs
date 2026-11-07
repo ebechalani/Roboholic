@@ -234,6 +234,61 @@ describe('when Google\'s keys cannot be fetched', () => {
   });
 });
 
+describe('when Google\'s key server answers badly (the real jose remote key set)', () => {
+  // A stand-in for Google's JWKS endpoint that answers 503, then something that is not a key set.
+  let jwksServer;
+  let jwksUrl = '';
+  let mode = 'error';
+  before(async () => {
+    jwksServer = http.createServer((req, res) => {
+      if (mode === 'error') {
+        res.writeHead(503, { 'Content-Type': 'text/plain' }).end('down for maintenance');
+      } else {
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"not":"a key set"}');
+      }
+    });
+    await new Promise((resolve) => jwksServer.listen(0, '127.0.0.1', resolve));
+    jwksUrl = `http://127.0.0.1:${jwksServer.address().port}/jwks`;
+  });
+  after(() => new Promise((resolve) => jwksServer.close(resolve)));
+
+  const server = serve(() => {
+    let verify = null;
+    // Built on the first request, once the stand-in's address is known.
+    return async (req, res) => {
+      if (!verify) {
+        const { createRemoteJWKSet } = await import('jose');
+        verify = createTokenVerifier({ projectId: PROJECT, keys: createRemoteJWKSet(new URL(jwksUrl), { cacheMaxAge: 0, cooldownDuration: 0 }) });
+      }
+      return createCompileHandler({ verify, log: quiet })(req, res);
+    };
+  });
+
+  test('an error answer is an outage (503), not a refused sign-in (401)', async () => {
+    mode = 'error';
+    const { response, json } = await post(`${server.url}/api/compile`, { token: await idToken(), body: { sketch: 'void setup(){} void loop(){}' } });
+    assert.equal(response.status, 503);
+    assert.equal(json.error, 'compiler_unavailable');
+  });
+
+  test('an answer that is not a key set is an outage too', async () => {
+    mode = 'garbage';
+    const { response, json } = await post(`${server.url}/api/compile`, { token: await idToken(), body: { sketch: 'void setup(){} void loop(){}' } });
+    assert.equal(response.status, 503);
+    assert.equal(json.error, 'compiler_unavailable');
+  });
+
+  test('a forged token is still refused with 401 when the keys load', async () => {
+    const forger = await generateKeyPair('RS256');
+    const now = Math.floor(Date.now() / 1000);
+    const forged = await new SignJWT({ aud: PROJECT, iss: `https://securetoken.google.com/${PROJECT}`, sub: 'x', iat: now - 10, exp: now + 3600 })
+      .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+      .sign(forger.privateKey);
+    const verifyLocal = createTokenVerifier({ projectId: PROJECT, keys });
+    await assert.rejects(verifyLocal(forged), (error) => error.name === 'AuthError');
+  });
+});
+
 describe('GET /api/health', () => {
   const server = serve(() =>
     createHealthHandler({

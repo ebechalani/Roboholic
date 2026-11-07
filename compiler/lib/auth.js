@@ -69,6 +69,12 @@ export function createTokenVerifier({ projectId, keys = createRemoteJWKSet(new U
       }));
     } catch (error) {
       if (error instanceof errors.JWTExpired) throw new AuthError('expired', 'Your sign-in has run out. Sign in again, then press Upload.');
+      // Google's key set could not be loaded (it answered an error, something that is not a key
+      // set, or too slowly). jose raises these only while fetching the keys, so a forged token
+      // never takes this path; pass them on as an outage (503), not as a refused sign-in (401).
+      if (error instanceof errors.JWKSTimeout || error instanceof errors.JWKSInvalid || error?.code === 'ERR_JOSE_GENERIC') {
+        throw error;
+      }
       if (error instanceof errors.JOSEError) throw new AuthError(error.code ?? 'invalid');
       // Google's keys could not be fetched: not the student's fault, and not a refusal either.
       throw error;

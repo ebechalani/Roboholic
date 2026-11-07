@@ -181,14 +181,13 @@ export async function checkTree(root, log = () => {}) {
 /**
  * Build the Linux bundle: download, unpack, build and pack.
  *
- * @param {{ root?: string, cacheDir?: string, outFile?: string, publicFile?: string | null, log?: (line: string) => void }} [options]
+ * @param {{ root?: string, cacheDir?: string, outFile?: string, log?: (line: string) => void }} [options]
  * @returns {Promise<{ outFile: string, files: number, unpackedBytes: number, packedBytes: number, ms: number }>}
  */
 export async function prepareBundle({
   root = config.runtimeRoot,
   cacheDir = defaultCacheDir,
   outFile = path.join(serviceDir, 'bundle', 'avr-bundle.tar.gz'),
-  publicFile = path.join(serviceDir, 'public', 'avr-bundle.tar.gz'),
   log = () => {},
 } = {}) {
   const started = Date.now();
@@ -219,10 +218,8 @@ export async function prepareBundle({
   log(`packed ${files} files, ${bytes} bytes unpacked -> ${outFile} (${packedBytes} bytes) in ${Date.now() - packStarted} ms`);
   // /api/health reads this copy: it says what the bundle holds without unpacking it.
   copyFileSync(path.join(root, 'manifest.json'), path.join(path.dirname(outFile), 'manifest.json'));
-  if (publicFile) {
-    mkdirSync(path.dirname(publicFile), { recursive: true });
-    copyFileSync(outFile, publicFile);
-    log(`copied to ${publicFile}`);
-  }
+  // The bundle is NOT copied to public/: serving the toolchain to anyone would spend the account's
+  // bandwidth (which the platform shares) and redistribute GPL binaries. The function gets its copy
+  // through vercel.json `includeFiles`.
   return { outFile, files, unpackedBytes: bytes, packedBytes, ms: Date.now() - started };
 }

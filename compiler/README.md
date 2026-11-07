@@ -92,10 +92,10 @@ the build image), unpacks the library zips, compiles `core.a` and every
 library's objects the way arduino-cli does, prunes the toolchain to what a C++
 build for the ATmega328P needs, **compiles and links a test sketch with the
 pruned tree** (a missing file fails the deployment, not the students), and
-packs `bundle/avr-bundle.tar.gz` (plus a copy in `public/` that the function
-can fetch from its own deployment if the packaged file is missing). Everything
-is built under `/tmp/arduino-lab`, the path the function unpacks it to on its
-first request.
+packs `bundle/avr-bundle.tar.gz`, which `vercel.json` packages into the
+compile function. Nothing is fetched at run time and no copy is served
+publicly. Everything is built under `/tmp/arduino-lab`, the path the function
+unpacks it to on its first request.
 
 Measured in WSL (Ubuntu, Node 22) from a clean directory, with the archives
 already downloaded:
@@ -131,16 +131,23 @@ On Windows with the IDE's toolchain the same corpus takes 1.1–2.5 s per sketch
    `node scripts/smoke.mjs --url https://<compiler project>.vercel.app --token <Firebase ID token>`.
 
 Vercel facts relied on (from Vercel's documentation; not testable from here):
-Hobby functions may run 60 s (`maxDuration: 60`) with 1024 MB; the unpacked
-function bundle limit is 250 MB (this one adds 18 MB packed); only `/tmp` is
-writable (512 MB) and survives between warm invocations; the build image is
-Linux x86_64 with network access; `includeFiles: "bundle/**"` copies the
-bundle into the compile function. The deployment's own URL can be behind
-Vercel's deployment protection, so the run-time fallback download also tries
-the production domain (`VERCEL_PROJECT_PRODUCTION_URL`).
+Hobby functions may run 60 s (`maxDuration: 60`) with at least 1024 MB; the
+unpacked function bundle limit is 250 MB (this one adds 18 MB packed); only
+`/tmp` is writable (512 MB) and survives between warm invocations; the build
+image is Linux x86_64 with network access; `includeFiles: "bundle/**"` copies
+the bundle into the compile function. If that last fact ever fails,
+`/api/compile` answers 503 and `/api/health` shows it: the bundle is never
+downloaded at run time.
 
-The toolchain is GPL software from Arduino's download server, used unmodified;
-`public/avr-bundle.tar.gz` makes this deployment serve a pruned copy of it.
+Memory: up to two compiles share an instance (`limits.maxConcurrent`), so each
+compiler process is capped at 420 MB of address space (`lib/exec.js`) to keep
+two of them plus Node inside 1024 MB. All 11 corpus sketches build under the
+cap; two concurrent macro-bomb sketches end as compile errors instead of the
+instance being killed (checked in WSL inside a 1024 MB, no-swap cgroup).
+
+The toolchain is GPL software from Arduino's download server
+(sources: https://github.com/arduino/toolchain-avr), used unmodified and only
+inside the function; this deployment does not redistribute it.
 
 ## Running it locally (Windows)
 

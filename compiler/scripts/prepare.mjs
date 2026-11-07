@@ -11,7 +11,6 @@
  *                     A bundle must be built at the path it is unpacked to at run time, so change
  *                     this only for experiments.
  *   --out <file>      the packed bundle (default compiler/bundle/avr-bundle.tar.gz)
- *   --no-public       do not copy the bundle to public/avr-bundle.tar.gz
  *
  * Without --local on a machine that cannot run Arduino's Linux toolchain
  * (Windows, macOS, ARM) it says so and exits 0, so that running `npm install`
@@ -45,7 +44,6 @@ try {
       root: option('--root') ?? config.runtimeRoot,
       cacheDir: option('--cache'),
       outFile: option('--out'),
-      publicFile: args.includes('--no-public') ? null : undefined,
       log,
     });
     const mb = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;

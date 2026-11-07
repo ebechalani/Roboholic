@@ -17,11 +17,8 @@
  * Both are described by a manifest.json at the root of the tree, written by
  * the build (lib/build.js), which is the only thing this module reads.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, createWriteStream } from 'node:fs';
-import os from 'node:os';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { untar } from './archive.js';
 import { config, serviceDir } from './config.js';
 import { program } from './exec.js';
@@ -90,25 +87,18 @@ export function isReady(root) {
 }
 
 /**
- * Where the packed bundle is, in order of preference: ARDUINO_LAB_BUNDLE, the
- * file packaged with the function, the copy served by this deployment, and
- * the copy served on the project's production domain (a deployment's own URL
- * may be behind Vercel's deployment protection; the production domain is not).
+ * Where the packed bundle may be, in order of preference: ARDUINO_LAB_BUNDLE,
+ * then the file packaged with the function (vercel.json `includeFiles`).
+ * Only local files: the bundle is never fetched over the network at run time,
+ * so nothing outside the deployment can decide what the service executes,
+ * and no public copy of the toolchain has to be served.
  */
 function bundleSources() {
   const sources = [];
-  if (process.env.ARDUINO_LAB_BUNDLE) sources.push({ file: path.resolve(process.env.ARDUINO_LAB_BUNDLE) });
-  sources.push({ file: path.join(serviceDir, 'bundle', 'avr-bundle.tar.gz') });
-  for (const host of [process.env.VERCEL_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL]) {
-    if (host && !sources.some((source) => source.url === `https://${host}/avr-bundle.tar.gz`)) {
-      sources.push({ url: `https://${host}/avr-bundle.tar.gz` });
-    }
-  }
+  if (process.env.ARDUINO_LAB_BUNDLE) sources.push(path.resolve(process.env.ARDUINO_LAB_BUNDLE));
+  sources.push(path.join(serviceDir, 'bundle', 'avr-bundle.tar.gz'));
   return sources;
 }
-
-/** How long fetching the bundle over the network may take. */
-const FETCH_TIMEOUT_MS = 30_000;
 
 /**
  * Unpack the bundle into `root` (bundle mode). Unpacks into a sibling
@@ -119,36 +109,9 @@ const FETCH_TIMEOUT_MS = 30_000;
 async function unpackBundle(root, log) {
   if (isReady(root)) return;
   const sources = bundleSources();
-  let file = null;
-  let downloaded = null;
-  for (const source of sources) {
-    if (source.file && existsSync(source.file)) {
-      file = source.file;
-      break;
-    }
-    if (source.url) {
-      const target = path.join(os.tmpdir(), `avr-bundle-${process.pid}.tar.gz`);
-      log(`toolchain: fetching ${source.url}`);
-      try {
-        const response = await fetch(source.url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-        if (!response.ok || !response.body) {
-          log(`toolchain: ${source.url} answered ${response.status}`);
-          continue;
-        }
-        await pipeline(Readable.fromWeb(response.body), createWriteStream(target));
-      } catch (error) {
-        rmSync(target, { force: true });
-        log(`toolchain: ${source.url} failed: ${error instanceof Error ? error.message : error}`);
-        continue;
-      }
-      file = downloaded = target;
-      break;
-    }
-  }
+  const file = sources.find((candidate) => existsSync(candidate)) ?? null;
   if (!file) {
-    throw new Error(
-      `The toolchain bundle was not found (looked for ${sources.map((s) => s.file ?? s.url).join(', ')}). Run node scripts/prepare.mjs.`,
-    );
+    throw new Error(`The toolchain bundle was not found (looked for ${sources.join(', ')}). Run node scripts/prepare.mjs.`);
   }
   const staging = `${root}.unpacking-${process.pid}`;
   rmSync(staging, { recursive: true, force: true });
@@ -167,7 +130,6 @@ async function unpackBundle(root, log) {
     log(`toolchain: unpacked ${files} files, ${bytes} bytes to ${root} in ${Date.now() - started} ms`);
   } finally {
     rmSync(staging, { recursive: true, force: true });
-    if (downloaded) rmSync(downloaded, { force: true });
   }
 }
 

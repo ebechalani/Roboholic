@@ -7,6 +7,10 @@ import { run, scrubbedEnv } from '../lib/exec.js';
 
 const SECRET_NAME = 'RH_TEST_SECRET';
 const SECRET = 'do-not-leak-6f1c2a';
+// Node stands in for the compiler in these tests. V8 reserves far more address space when it starts
+// than a compiler child is allowed, so its cap is raised; what is tested here is the environment,
+// the timeout and the output limit, not the memory cap (the corpus and safety tests cover that).
+const NODE_CHILD = { addressSpaceKb: 8 * 1024 * 1024 };
 
 test('a child started by run() cannot see a variable set in the server\'s environment', async () => {
   process.env[SECRET_NAME] = SECRET;
@@ -20,6 +24,7 @@ test('a child started by run() cannot see a variable set in the server\'s enviro
         env,
         timeoutMs: 20_000,
         limits,
+        ...NODE_CHILD,
       });
       assert.equal(result.code, 0, result.stderr);
       const seen = JSON.parse(result.stdout);
@@ -52,7 +57,7 @@ test('scrubbedEnv holds the temp directory, a PATH of the toolchain only and a f
 test('run() kills a child that runs too long, and one that prints too much', async () => {
   const tmpDir = os.tmpdir();
   const env = scrubbedEnv({ tmpDir, binDir: path.dirname(process.execPath) });
-  const slow = await run(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { cwd: tmpDir, env, timeoutMs: 300 });
+  const slow = await run(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { cwd: tmpDir, env, timeoutMs: 300, ...NODE_CHILD });
   assert.equal(slow.timedOut, true);
   assert.ok(slow.ms < 10_000);
   const loud = await run(process.execPath, ['-e', 'for (;;) process.stdout.write("x".repeat(65536))'], {
@@ -60,6 +65,7 @@ test('run() kills a child that runs too long, and one that prints too much', asy
     env,
     timeoutMs: 20_000,
     maxOutput: 100_000,
+    ...NODE_CHILD,
   });
   assert.equal(loud.overflowed, true);
   assert.ok(loud.stdout.length <= 100_000);

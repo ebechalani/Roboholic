@@ -11,8 +11,17 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 
-/** Address space (KiB), file size (512-byte blocks) and CPU seconds a child may use on Linux. */
-const LINUX_LIMITS = { addressSpaceKb: 900 * 1024, fileBlocks: 128 * 2048, cpuSeconds: 40 };
+/**
+ * Address space (KiB), file size (512-byte blocks) and CPU seconds a child may use on Linux.
+ *
+ * The address-space cap is sized against the function's memory, not against one compile: up to
+ * `limits.maxConcurrent` (2) compiles run at once in one instance, so two capped children plus
+ * Node itself (~100 MB) must fit in the smallest memory Vercel gives a function (1024 MB), or
+ * two hostile sketches together could get the whole instance killed. Checked in WSL: all 11 corpus
+ * sketches (the heaviest uses several libraries) build under this cap, and two concurrent
+ * macro-bomb sketches inside a 1024 MB, no-swap cgroup end as compile errors, not as a killed process.
+ */
+const LINUX_LIMITS = { addressSpaceKb: 420 * 1024, fileBlocks: 128 * 2048, cpuSeconds: 40 };
 
 const SHELL = '/bin/sh';
 const hasShell = process.platform === 'linux' && existsSync(SHELL);
@@ -41,17 +50,19 @@ export function scrubbedEnv({ tmpDir, binDir }) {
  *
  * @param {string} command  absolute path of the program
  * @param {string[]} args
- * @param {{ cwd: string, env: Record<string, string>, timeoutMs: number, maxOutput?: number, limits?: boolean }} options
+ * @param {{ cwd: string, env: Record<string, string>, timeoutMs: number, maxOutput?: number, limits?: boolean, addressSpaceKb?: number }} options
+ *   `addressSpaceKb` overrides the memory cap; only tests use it, to start Node itself as a stand-in child
+ *   (V8 reserves more address space at start than a compiler child is allowed).
  * @returns {Promise<{ code: number | null, stdout: string, stderr: string, timedOut: boolean, overflowed: boolean, ms: number, error?: Error }>}
  */
-export function run(command, args, { cwd, env, timeoutMs, maxOutput = 1024 * 1024, limits = true }) {
+export function run(command, args, { cwd, env, timeoutMs, maxOutput = 1024 * 1024, limits = true, addressSpaceKb = LINUX_LIMITS.addressSpaceKb }) {
   return new Promise((resolve) => {
     const started = Date.now();
     let file = command;
     let argv = args;
     if (limits && hasShell) {
       // `exec` replaces the shell, so the limits apply to the program and the pid stays the one we can kill.
-      const { addressSpaceKb, fileBlocks, cpuSeconds } = LINUX_LIMITS;
+      const { fileBlocks, cpuSeconds } = LINUX_LIMITS;
       const script =
         `ulimit -v ${addressSpaceKb} 2>/dev/null; ulimit -f ${fileBlocks} 2>/dev/null; ` +
         `ulimit -t ${cpuSeconds} 2>/dev/null; ulimit -c 0 2>/dev/null; exec "$0" "$@"`;
