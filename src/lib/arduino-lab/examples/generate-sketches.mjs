@@ -67,10 +67,10 @@ for (const group of GROUPS) {
   const ids = sketches.map((s) => `'${s.id}'`).join(', ');
   out.push(`/** Ids of the ${group.dir} sketches: their file names without .ino, in file order. */`);
   out.push(`export const ${group.name}_SKETCH_IDS = [${ids}] as const;`);
-  out.push(`export type ${group.name}SketchId = (typeof ${group.name}_SKETCH_IDS)[number];`);
+  out.push(`export type ${group.type} = (typeof ${group.name}_SKETCH_IDS)[number];`);
   out.push('');
   out.push(`/** ${group.doc} */`);
-  out.push(`export const ${group.name}_SKETCHES: Readonly<Record<${group.name}SketchId, string>> = {`);
+  out.push(`export const ${group.name}_SKETCHES: Readonly<Record<${group.type}, string>> = {`);
   for (const sketch of sketches) {
     out.push(`  '${sketch.id}': \`${escapeTemplate(sketch.source)}\`,`);
   }
