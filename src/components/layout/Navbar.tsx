@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Menu, X, BookOpen, Cpu, Trophy, GraduationCap, Users,
-  LayoutDashboard, Shield, LogOut, Star,
+  LayoutDashboard, Shield, LogOut, Star, CircuitBoard,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth/AuthProvider';
 
@@ -53,6 +53,9 @@ export default function Navbar() {
             )}
             {role === 'student' && (
               <NavLink href="/dashboard/student"><Star size={14} /> My Missions</NavLink>
+            )}
+            {signedIn && (
+              <NavLink href="/lab/arduino"><CircuitBoard size={14} /> Arduino Lab</NavLink>
             )}
             {role === 'admin' && (
               <NavLink href="/admin"><Shield size={14} /> Admin</NavLink>
@@ -116,6 +119,9 @@ export default function Navbar() {
           )}
           {role === 'student' && (
             <MobileLink href="/dashboard/student" onClick={() => setMenuOpen(false)}>My Missions</MobileLink>
+          )}
+          {signedIn && (
+            <MobileLink href="/lab/arduino" onClick={() => setMenuOpen(false)}>🔌 Arduino Lab</MobileLink>
           )}
           {role === 'admin' && (
             <MobileLink href="/admin" onClick={() => setMenuOpen(false)}>🛡️ Admin</MobileLink>

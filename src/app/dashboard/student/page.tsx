@@ -119,6 +119,20 @@ function StudentDashboard() {
           {/* Lessons assigned by the coach */}
           {profile?.classId && <AssignedLessons classId={profile.classId} />}
 
+          {/* The Arduino Lab: build a circuit, write the code, watch it run */}
+          <Link href="/lab/arduino"
+            className="flex items-center gap-4 rounded-3xl p-5 shadow-sm border-2 border-cyan-100 bg-white card-hover hover:border-cyan-300 transition-all">
+            <div className="w-14 h-14 rounded-2xl flex items-center justify-center text-2xl shrink-0"
+              style={{ background: 'linear-gradient(135deg, #00878F, #2563EB)' }}>🔌</div>
+            <div className="flex-1 min-w-0">
+              <div className="font-black text-gray-900 text-lg">Arduino Lab</div>
+              <div className="text-sm text-gray-500">Wire up LEDs, sensors and motors on a virtual Arduino, write the code, and watch it run — then send it to a real board.</div>
+            </div>
+            <span className="inline-flex items-center gap-1 text-cyan-700 text-sm font-bold shrink-0">
+              Open the lab <ArrowRight size={14} />
+            </span>
+          </Link>
+
           {/* Progress + Next Lesson */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
