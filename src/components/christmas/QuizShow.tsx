@@ -82,8 +82,10 @@ export default function QuizShow() {
         <p className="font-festive text-4xl font-bold sm:text-5xl">{alone ? `${scores[0] / POINTS} of ${game.length} right!` : winnerText(scores)}</p>
         {!alone && <ScoreBoard scores={scores} />}
         <div className="flex flex-wrap justify-center gap-2">
-          <Button onClick={start}>New questions</Button>
-          <Button look="plain" onClick={() => setGame(null)}>
+          <Button calm onClick={start}>
+            New questions
+          </Button>
+          <Button calm look="plain" onClick={() => setGame(null)}>
             Change level or teams
           </Button>
         </div>
@@ -211,14 +213,14 @@ export default function QuizShow() {
               })}
             </div>
           )}
-          <Button size="big" onClick={next}>
+          <Button calm size="big" onClick={next}>
             {n + 1 >= game.length ? 'Show the result' : 'Next question'}
           </Button>
         </div>
       ) : (
         !alone && (
           <div className="flex justify-center">
-            <Button size="big" onClick={() => show(null)}>
+            <Button calm size="big" onClick={() => show(null)}>
               <Eye size={22} aria-hidden="true" /> Show the answer
             </Button>
           </div>

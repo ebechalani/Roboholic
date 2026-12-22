@@ -98,6 +98,7 @@ export default function EscapeRoom() {
           onChange={(v) => setCards(v === 'cards')}
         />
         <Button
+          calm
           size="big"
           onClick={() => {
             const start = Date.now();
@@ -131,7 +132,9 @@ export default function EscapeRoom() {
           Your team needed {clock(seconds)} minutes and {hintsUsed === 0 ? 'no hints' : hintsUsed === 1 ? '1 hint' : `${hintsUsed} hints`}.
         </p>
         <p className="max-w-lg text-lg text-white/85">All the presents are safe. Now let somebody from your team explain the hardest lock.</p>
-        <Button onClick={() => change(null)}>Play again</Button>
+        <Button calm onClick={() => change(null)}>
+          Play again
+        </Button>
       </div>
     );
   }
@@ -258,6 +261,7 @@ export default function EscapeRoom() {
             ))}
             {used < lock.hints.length && (
               <Button
+                calm
                 look="paper"
                 onClick={() => {
                   sfx.tap();
@@ -276,6 +280,7 @@ export default function EscapeRoom() {
           <div className="flex items-center gap-2 rounded-2xl bg-white/10 p-3">
             <span className="font-festive font-semibold">Stop this game?</span>
             <Button
+              calm
               look="berry"
               onClick={() => {
                 setLeaving(false);
@@ -284,12 +289,12 @@ export default function EscapeRoom() {
             >
               Yes
             </Button>
-            <Button look="plain" onClick={() => setLeaving(false)}>
+            <Button calm look="plain" onClick={() => setLeaving(false)}>
               No
             </Button>
           </div>
         ) : (
-          <Button look="plain" onClick={() => setLeaving(true)}>
+          <Button calm look="plain" onClick={() => setLeaving(true)}>
             Stop the game
           </Button>
         )}

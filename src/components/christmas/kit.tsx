@@ -36,17 +36,32 @@ const SIZES = {
   big: 'px-10 py-3 text-2xl',
 } as const;
 
-/** A button, easy to hit with a small finger. */
+/** When a button was last pressed, anywhere on the page. */
+let lastPress = -Infinity;
+
+/**
+ * A button, easy to hit with a small finger. Children tap twice: the second
+ * tap does nothing on a `calm` button, whether it is the same one or has just
+ * appeared under the finger.
+ */
 export function Button({
   look = 'gold',
   size = 'normal',
+  calm = false,
   className = '',
+  onClick,
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { look?: keyof typeof BUTTONS; size?: keyof typeof SIZES }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { look?: keyof typeof BUTTONS; size?: keyof typeof SIZES; calm?: boolean }) {
   return (
     <button
       type="button"
       {...rest}
+      onClick={(e) => {
+        const now = performance.now();
+        if (calm && now - lastPress < 600) return;
+        lastPress = now;
+        onClick?.(e);
+      }}
       className={`inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl font-festive font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${SIZES[size]} ${BUTTONS[look]} ${RING} ${className}`}
     />
   );

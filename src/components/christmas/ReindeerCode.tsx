@@ -376,10 +376,18 @@ export default function ReindeerCode() {
           {result === 'home' ? (
             <div className="flex flex-col items-center gap-3 rounded-3xl bg-white/10 p-6 text-center">
               <p className="font-festive text-3xl font-bold">Well done!</p>
-              {!allDone && <Button onClick={() => open(mode, index + 1)}>Next level</Button>}
-              {allDone && nextMode && <Button onClick={() => open(nextMode.value, 0)}>Try {nextMode.label}</Button>}
+              {!allDone && (
+                <Button calm onClick={() => open(mode, index + 1)}>
+                  Next level
+                </Button>
+              )}
+              {allDone && nextMode && (
+                <Button calm onClick={() => open(nextMode.value, 0)}>
+                  Try {nextMode.label}
+                </Button>
+              )}
               {allDone && !nextMode && <p className="text-white/85">You solved the hardest level. Can you explain it to somebody?</p>}
-              <Button look="plain" onClick={() => setRun(null)}>
+              <Button calm look="plain" onClick={() => setRun(null)}>
                 Show my program
               </Button>
             </div>
@@ -488,11 +496,11 @@ export default function ReindeerCode() {
 
               <div className="grid grid-cols-2 gap-2">
                 {running ? (
-                  <Button look="berry" className="col-span-2 text-lg" onClick={() => setRun(null)}>
+                  <Button calm look="berry" className="col-span-2 text-lg" onClick={() => setRun(null)}>
                     <Square size={20} aria-hidden="true" /> Stop
                   </Button>
                 ) : (
-                  <Button look="pine" className="col-span-2 text-lg" onClick={go}>
+                  <Button calm look="pine" className="col-span-2 text-lg" onClick={go}>
                     <Play size={22} aria-hidden="true" /> Go
                   </Button>
                 )}

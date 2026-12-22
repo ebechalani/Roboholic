@@ -146,15 +146,15 @@ export default function PresentTower() {
           </g>
         </svg>
         {phase !== 'playing' && (
-          <div className={`absolute inset-0 flex flex-col items-center justify-center gap-4 rounded-3xl bg-xmas-night/75 p-5 text-center ${phase === 'over' ? resting : ''}`}>
+          <div className={`absolute inset-0 flex flex-col items-center justify-center gap-4 rounded-3xl bg-xmas-night/75 p-5 text-center [@media(max-height:30rem)]:p-2 ${phase === 'over' ? resting : ''}`}>
             {phase === 'over' ? (
-              <p className="font-festive text-4xl font-bold">
+              <p className="font-festive text-4xl font-bold [@media(max-height:30rem)]:text-xl">
                 You stacked {height} {height === 1 ? 'present' : 'presents'}!
               </p>
             ) : (
               <p className="text-lg text-white [@media(max-height:30rem)]:hidden">Tap to drop the present. Three perfect drops in a row make your tower wider again.</p>
             )}
-            <Button size="big" {...quick(start)}>
+            <Button size="big" className="[@media(max-height:30rem)]:px-3 [@media(max-height:30rem)]:text-base" {...quick(start)}>
               {phase === 'over' ? 'Next player' : 'Start'}
             </Button>
           </div>

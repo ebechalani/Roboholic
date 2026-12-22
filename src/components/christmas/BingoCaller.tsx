@@ -29,7 +29,7 @@ export default function BingoCaller() {
     const press = (e: KeyboardEvent) => {
       if ((e.key === ' ' || e.key === 'ArrowRight') && !(e.target instanceof HTMLButtonElement)) {
         e.preventDefault();
-        next();
+        if (!e.repeat) next();
       }
     };
     window.addEventListener('keydown', press);
@@ -51,7 +51,7 @@ export default function BingoCaller() {
             <p className="px-8 text-center font-festive text-2xl font-semibold">Has everybody got a card and some counters?</p>
           )}
         </div>
-        <Button size="big" className="w-full max-w-xs" onClick={next} disabled={empty}>
+        <Button calm size="big" className="w-full max-w-xs" onClick={next} disabled={empty}>
           {n === 0 ? 'First picture' : empty ? 'All pictures called' : 'Next picture'}
         </Button>
         <p className="text-white/85">

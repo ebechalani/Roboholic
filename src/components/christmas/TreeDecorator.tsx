@@ -370,6 +370,7 @@ export default function TreeDecorator() {
           <div className="flex items-center justify-center gap-2 rounded-2xl bg-white/10 p-3">
             <span className="font-festive font-semibold">Start a new tree?</span>
             <Button
+              calm
               look="berry"
               onClick={() => {
                 change([]);
@@ -378,12 +379,12 @@ export default function TreeDecorator() {
             >
               Yes
             </Button>
-            <Button look="plain" onClick={() => setAsking(false)}>
+            <Button calm look="plain" onClick={() => setAsking(false)}>
               No
             </Button>
           </div>
         ) : (
-          <Button look="plain" disabled={hung.length === 0} onClick={() => setAsking(true)}>
+          <Button calm look="plain" disabled={hung.length === 0} onClick={() => setAsking(true)}>
             <RotateCcw size={20} aria-hidden="true" /> New tree
           </Button>
         )}

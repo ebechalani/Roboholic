@@ -210,11 +210,11 @@ export default function CandyPiano() {
       <div className="flex flex-wrap justify-center gap-2">
         {song &&
           (listening ? (
-            <Button look="berry" onClick={silence}>
+            <Button calm look="berry" onClick={silence}>
               <Square size={18} aria-hidden="true" /> Stop
             </Button>
           ) : (
-            <Button look="plain" onClick={listen}>
+            <Button calm look="plain" onClick={listen}>
               <Headphones size={20} aria-hidden="true" /> Listen to it
             </Button>
           ))}

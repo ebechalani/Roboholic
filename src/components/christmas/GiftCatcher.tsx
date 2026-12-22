@@ -19,7 +19,7 @@ import {
   type ThingKind,
 } from '@/lib/christmas/catcher';
 import { seededRng } from '@/lib/christmas/rng';
-import { Button, COLOURS, Choice, Confetti } from './kit';
+import { Button, COLOURS, Choice, Confetti, useRest } from './kit';
 import { sfx } from './sound';
 import { GOALS, steps } from '@/lib/christmas/tv';
 import { award, setStatus } from './tv/onair';
@@ -263,6 +263,8 @@ export default function GiftCatcher() {
     };
   }, [phase, start]);
 
+  // The finger is still steering when the time is up.
+  const { resting } = useRest(phase, 900);
   const point = (clientX: number) => {
     const box = canvasRef.current?.getBoundingClientRect();
     if (box) steer.current = { dir: 0, target: ((clientX - box.left) / box.width) * FIELD.w };
@@ -279,8 +281,8 @@ export default function GiftCatcher() {
           <span ref={timeRef} className="tabular-nums text-xmas-gold">{phase === 'over' ? 0 : ROUND_SECONDS}</span> s
         </span>
       </div>
-      {/* Never higher than the window: the sleigh is at the bottom and has to stay in sight. */}
-      <div className="relative w-full max-w-4xl" style={{ maxWidth: `min(56rem, calc((var(--screen) - 13.5rem) * ${(FIELD.w / FIELD.h).toFixed(3)}))` }}>
+      {/* Never higher than the window: the sleigh is at the bottom and has to stay in sight, also on a phone held sideways. */}
+      <div className="relative w-full [--rest:13.5rem] [@media(max-height:30rem)]:[--rest:8.5rem]" style={{ maxWidth: `min(56rem, calc((var(--screen) - var(--rest)) * ${(FIELD.w / FIELD.h).toFixed(3)}))` }}>
         <canvas
           ref={canvasRef}
           aria-label="The game: a sleigh under falling presents"
@@ -290,16 +292,16 @@ export default function GiftCatcher() {
           onPointerMove={(e) => point(e.clientX)}
         />
         {phase !== 'playing' && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 rounded-3xl bg-xmas-night/80 p-4 text-center">
+          <div className={`absolute inset-0 flex flex-col items-center justify-center gap-3 rounded-3xl bg-xmas-night/80 p-4 text-center ${phase === 'over' ? resting : ''}`}>
             {phase === 'over' && last ? (
               <>
-                <p className="font-festive text-3xl font-bold sm:text-5xl">{last.score} points!</p>
+                <p className="font-festive text-3xl font-bold sm:text-5xl [@media(max-height:30rem)]:text-3xl">{last.score} points!</p>
                 <p className="text-white/90">
                   {last.gifts} {last.gifts === 1 ? 'present' : 'presents'}, {last.stars} {last.stars === 1 ? 'star' : 'stars'}, {last.coal} coal
                 </p>
               </>
             ) : (
-              <p className="max-w-md text-white/90 sm:text-lg">
+              <p className="max-w-md text-white/90 sm:text-lg [@media(max-height:30rem)]:hidden">
                 Move with your finger, the mouse or the arrow keys. A present is 1 point, a star is 3, coal costs 2.
               </p>
             )}
