@@ -204,7 +204,9 @@ function Podium({ challenge, mayLead, onClose, onAgain }: { challenge: Challenge
       {/* Wide enough for the longest name with four figures of points. */}
       <Fit wide={46} high={24} className="relative flex-1">
         <span className="font-festive text-[1.5em] font-semibold leading-tight">
-          🏁 {game.emoji} {game.title}
+          {/* The race has the flag already. */}
+          {game.emoji === '🏁' ? '' : '🏁 '}
+          {game.emoji} {game.title}
         </span>
         {top.length === 0 ? (
           <span className="mt-[0.5em] font-festive text-[2.2em] font-bold leading-tight">Nobody has points this time. Once more?</span>
