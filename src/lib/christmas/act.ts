@@ -27,7 +27,7 @@ const WORDS: Record<'middle' | 'big', Record<ActCard['how'], readonly string[]>>
     draw: ['Sleigh', 'Christmas tree', 'Stocking', 'Candy cane', 'Gingerbread man', 'Igloo', 'Santa’s hat', 'Fireplace', 'Reindeer', 'Mittens', 'Snow globe', 'Robot with a scarf'],
   },
   big: {
-    act: ['Getting a present you do not like', 'Walking on thin ice', 'Untangling the Christmas lights', 'A drone that lost its signal', 'Missing the last bus in the snow', 'An elf who works too much', 'Eating soup that is too hot', 'Taking a family photo', 'A robot with an empty battery', 'Hiding a present', 'Falling asleep at the table', 'A reindeer learning to fly'],
+    act: ['Getting a present you do not like', 'Walking on thin ice', 'Untangling the Christmas lights', 'A penguin on a hot day', 'Missing the last bus in the snow', 'An elf who works too much', 'Eating soup that is too hot', 'Taking a family photo', 'A robot with an empty battery', 'Hiding a present', 'Falling asleep at the table', 'A reindeer learning to fly'],
     draw: ['North Pole', 'White Christmas', 'Traffic jam', 'Secret Santa', 'Snowstorm', 'Winter holiday', 'Santa’s workshop', 'Jingle Bells', 'Midnight', 'Family dinner', 'Avalanche', 'Wish list'],
   },
 };
@@ -42,4 +42,21 @@ export function actDeck(level: ActLevel, rng: Rng): ActCard[] {
   const act = cards('act');
   const draw = cards('draw');
   return Array.from({ length: Math.min(act.length, draw.length) }, (_, i) => [act[i], draw[i]]).flat();
+}
+
+/**
+ * The place in the deck of the card for this turn. The deck goes act, draw,
+ * act, draw: with an even number of teams it moves on by one card every round,
+ * or the same team would act the whole game.
+ */
+export function cardAt(turn: number, teams: number, cards: number): number {
+  return (turn + (teams % 2 === 0 ? Math.floor(turn / teams) : 0)) % cards;
+}
+
+/** Another card of the same kind for this place; the old one goes behind all the others. */
+export function otherCard(deck: readonly ActCard[], at: number): ActCard[] {
+  const places = deck.flatMap((c, i) => (i >= at && c.how === deck[at].how ? [i] : []));
+  const next = [...deck];
+  places.forEach((place, i) => (next[place] = deck[places[(i + 1) % places.length]]));
+  return next;
 }

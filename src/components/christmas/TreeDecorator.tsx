@@ -9,6 +9,8 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { Lightbulb, Printer, RotateCcw, Undo2 } from 'lucide-react';
 import { Button, COLOURS } from './kit';
 import { sfx } from './sound';
+import { GOALS } from '@/lib/christmas/tv';
+import { useStatus, useSteps } from './tv/onair';
 
 const W = 600;
 const H = 700;
@@ -175,6 +177,8 @@ export default function TreeDecorator() {
   const [asking, setAsking] = useState(false);
   const svgRef = useRef<SVGSVGElement>(null);
   const nextId = useRef(1);
+  useStatus(`${hung.length} ${hung.length === 1 ? 'decoration' : 'decorations'}${lights ? ', the lights are on' : ''}`);
+  useSteps('tree', hung.length, GOALS.tree, `hung ${hung.length} decorations on the tree`);
 
   const change = useCallback(
     (next: Hung[]) => {
@@ -260,6 +264,7 @@ export default function TreeDecorator() {
     <div className="flex flex-1 flex-col items-center gap-4 lg:flex-row lg:items-start lg:justify-center lg:gap-8 print:block">
       <div className="w-full max-w-[min(100%,56vh)] lg:max-w-[min(56%,70vh)] print:mx-auto print:max-w-[150mm]">
         <svg
+          data-tv-view=""
           ref={svgRef}
           viewBox={`0 0 ${W} ${H}`}
           role="img"

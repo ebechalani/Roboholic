@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
 import { Fredoka } from 'next/font/google';
 
-// The round letters of the games. The font is served by this site, so a
-// child's browser talks to nobody else.
+// The round letters of the games. The font is served by this site and not by
+// Google.
 const festive = Fredoka({ subsets: ['latin'], weight: ['500', '600', '700'], variable: '--font-festive', display: 'swap' });
 
 export const metadata: Metadata = {

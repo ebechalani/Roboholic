@@ -11,6 +11,8 @@ import { QUIZ_LENGTH, QUIZ_LEVELS, drawQuiz, type AskedQuestion, type QuizLevel 
 import { Button, Choice, Confetti, Paper, useCountdown } from './kit';
 import { sfx } from './sound';
 import { ScoreBoard, TEAMS, winnerText } from './teams';
+import { GOALS, steps } from '@/lib/christmas/tv';
+import { useAward, useStatus } from './tv/onair';
 
 const POINTS = 10;
 const LETTERS = ['A', 'B', 'C', 'D'];
@@ -33,6 +35,13 @@ export default function QuizShow() {
     setTimeUp(true);
     sfx.bell();
   });
+
+  const questions = game?.length ?? 0;
+  const over = game !== null && n >= questions;
+  /** Right answers of the best team. */
+  const top = Math.max(0, ...scores) / POINTS;
+  useStatus(!game ? '' : over ? 'The quiz is over' : `Question ${n + 1} of ${questions}`, n, questions);
+  useAward('quiz', over, steps((100 * top) / Math.max(1, questions), GOALS.quiz), `had ${top} of ${questions} quiz questions right`);
 
   const start = () => {
     setGame(drawQuiz(level, Math.random, length));

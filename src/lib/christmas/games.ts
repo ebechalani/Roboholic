@@ -169,7 +169,7 @@ export const GAMES: readonly GameInfo[] = [
     id: 'race',
     title: 'Reindeer Race',
     emoji: '🏁',
-    blurb: 'Tap to gallop on GO. Tap on STOP, and you slide back!',
+    blurb: 'Tap to gallop on GO. Do not tap on STOP: you slide back!',
     ages: ['4-5', '6-7', '8-9', '10-12', '13-15'],
     players: '2–4 players',
     tint: '#A8431A',

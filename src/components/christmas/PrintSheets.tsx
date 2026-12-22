@@ -101,9 +101,9 @@ export function AnswerSheet({ teams }: { teams: number }) {
 export function HuntSheet() {
   return (
     <div>
-      {/* Two cards on a sheet. */}
+      {/* Two cards on a sheet, also on American paper, which is a little shorter. */}
       {HUNT_CARDS.map((c, i) => (
-        <section key={c.place} style={newPage(i % 2 === 0 ? i : 0)} className="flex h-[128mm] flex-col justify-between border-b border-dashed border-gray-400 pb-[6mm] pt-[4mm] text-black last:border-0">
+        <section key={c.place} style={newPage(i % 2 === 0 ? i : 0)} className="flex h-[126mm] flex-col justify-between border-b border-dashed border-gray-400 pb-[6mm] pt-[4mm] text-black last:border-0">
           <div className="flex items-start justify-between">
             <h2 className="font-festive text-[20pt] font-bold">The Great Present Hunt</h2>
             <p className="max-w-[60mm] text-right text-[8.5pt] text-gray-600">Coach: stick this card at: {c.place}</p>
@@ -150,12 +150,14 @@ export function LockSheet({ set }: { set: EscapeSet }) {
   );
 }
 
-/** Title and name line on top of a puzzle. The answer page says so in large letters. */
-function PuzzleHead({ title, task, answer }: { title: string; task: string; answer: boolean }) {
+/** Title and name line on top of a puzzle. The number shows which answer page belongs to it. */
+function PuzzleHead({ title, n, task, answer }: { title: string; n: number; task: string; answer: boolean }) {
   return (
     <div className="mb-[6mm]">
       <div className="flex items-end justify-between gap-[8mm]">
-        <h2 className="font-festive text-[22pt] font-bold">{title}</h2>
+        <h2 className="font-festive text-[22pt] font-bold">
+          {title} <span className="text-[16pt]">No. {n}</span>
+        </h2>
         <p className="whitespace-nowrap text-[11pt]">{answer ? <strong>ANSWERS, for the coach</strong> : 'Name: ______________________'}</p>
       </div>
       {!answer && <p className="text-[13pt]">{task}</p>}
@@ -163,10 +165,10 @@ function PuzzleHead({ title, task, answer }: { title: string; task: string; answ
   );
 }
 
-function WordSearchPage({ puzzle, answer }: { puzzle: WordSearch; answer: boolean }) {
+function WordSearchPage({ puzzle, n, answer }: { puzzle: WordSearch; n: number; answer: boolean }) {
   return (
     <div>
-      <PuzzleHead title="Christmas word search" task="Find the words and circle them." answer={answer} />
+      <PuzzleHead title="Christmas word search" n={n} task="Find the words and circle them." answer={answer} />
       <div className="mx-auto grid max-w-[165mm] border-2 border-black" style={{ gridTemplateColumns: `repeat(${puzzle.size}, minmax(0, 1fr))` }}>
         {puzzle.letters.map((l, i) => (
           <span
@@ -188,7 +190,7 @@ function WordSearchPage({ puzzle, answer }: { puzzle: WordSearch; answer: boolea
 }
 
 export function WordSearchSheet({ puzzles }: { puzzles: readonly WordSearch[] }) {
-  const pages = [...puzzles.map((puzzle) => ({ puzzle, answer: false })), ...puzzles.map((puzzle) => ({ puzzle, answer: true }))];
+  const pages = [false, true].flatMap((answer) => puzzles.map((puzzle, i) => ({ puzzle, n: i + 1, answer })));
   return (
     <div className="text-black">
       {pages.map((p, i) => (
@@ -231,12 +233,12 @@ function SudokuGrid({ sudoku, answer }: { sudoku: Sudoku; answer: boolean }) {
 }
 
 export function SudokuSheet({ puzzles }: { puzzles: readonly Sudoku[] }) {
-  const pages = [...puzzles.map((sudoku) => ({ sudoku, answer: false })), ...puzzles.map((sudoku) => ({ sudoku, answer: true }))];
+  const pages = [false, true].flatMap((answer) => puzzles.map((sudoku, i) => ({ sudoku, n: i + 1, answer })));
   return (
     <div className="text-black">
-      {pages.map(({ sudoku, answer }, i) => (
+      {pages.map(({ sudoku, n, answer }, i) => (
         <section key={i} style={newPage(i)}>
-          <PuzzleHead title="Christmas sudoku" task="Draw the missing pictures. In every row, every column and every thick box, each picture comes once." answer={answer} />
+          <PuzzleHead title="Christmas sudoku" n={n} task="Draw the missing pictures. In every row, every column and every thick box, each picture comes once." answer={answer} />
           <p className="mb-[6mm] text-center text-[32pt] leading-none">{sudoku.pictures.map((p) => p.emoji).join(' ')}</p>
           <SudokuGrid sudoku={sudoku} answer={answer} />
         </section>
@@ -245,10 +247,10 @@ export function SudokuSheet({ puzzles }: { puzzles: readonly Sudoku[] }) {
   );
 }
 
-function CountPage({ sheet, answer }: { sheet: CountSheet; answer: boolean }) {
+function CountPage({ sheet, n, answer }: { sheet: CountSheet; n: number; answer: boolean }) {
   return (
     <div>
-      <PuzzleHead title="How many can you count?" task="Count the pictures and write the number." answer={answer} />
+      <PuzzleHead title="How many can you count?" n={n} task="Count the pictures and write the number." answer={answer} />
       {!answer && (
         <div className="flex min-h-[135mm] flex-wrap content-around justify-around gap-[7mm] rounded-2xl border-2 border-black p-[6mm]">
           {sheet.scene.map((p: Picture, i) => (
@@ -276,15 +278,14 @@ export function CountingSheet({ sheets }: { sheets: readonly CountSheet[] }) {
     <div className="text-black">
       {sheets.map((s, i) => (
         <section key={i} style={newPage(i)}>
-          <CountPage sheet={s} answer={false} />
+          <CountPage sheet={s} n={i + 1} answer={false} />
         </section>
       ))}
       {/* The answers are short: they share pages. */}
       <section style={newPage(1)}>
         {sheets.map((s, i) => (
           <div key={i} style={together} className="mb-[8mm]">
-            <p className="text-[12pt] font-bold">Sheet {i + 1}</p>
-            <CountPage sheet={s} answer />
+            <CountPage sheet={s} n={i + 1} answer />
           </div>
         ))}
       </section>

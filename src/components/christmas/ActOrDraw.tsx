@@ -2,11 +2,14 @@
 
 /** Act It or Draw It (teams): one child sees the card, the team guesses before the time is up. */
 import { useState } from 'react';
-import { Check, Eye, X } from 'lucide-react';
-import { ACT_LEVELS, actDeck, type ActCard, type ActLevel } from '@/lib/christmas/act';
-import { Button, Choice, Confetti, Paper, useCountdown } from './kit';
+import { Check, Eye, Shuffle, X } from 'lucide-react';
+import { ACT_LEVELS, actDeck, cardAt, otherCard, type ActCard, type ActLevel } from '@/lib/christmas/act';
+import { Button, Choice, Confetti, Paper, useCountdown, useRest } from './kit';
 import { sfx } from './sound';
 import { ScoreBoard, TEAMS, winnerText } from './teams';
+import { GOALS, steps } from '@/lib/christmas/tv';
+import { useAward, useStatus } from './tv/onair';
+import { useAwake } from './tv/useAwake';
 
 const ROUNDS = 3;
 
@@ -29,9 +32,21 @@ export default function ActOrDraw() {
     setPhase('result');
   });
 
-  const card = deck.length > 0 ? deck[turn % deck.length] : null;
+  // Every step has its button in about the same place: a double tap would skip the card.
+  const { resting } = useRest(`${phase}-${turn}`);
+
+  // Nobody touches the tablet while the clock runs.
+  useAwake(phase === 'play');
+
+  const at = cardAt(turn, teams, Math.max(1, deck.length));
+  const card = deck.length > 0 ? deck[at] : null;
   const team = turn % teams;
   const fast = countdown.left > seconds / 2;
+
+  const turns = scores.length * ROUNDS;
+  const points = scores.reduce((a, b) => a + b, 0);
+  useStatus(phase === 'ready' ? '' : phase === 'over' ? `${points} points together` : phase === 'play' ? 'Who can guess it?' : `Turn ${turn + 1} of ${turns}`, phase === 'over' ? turns : turn, turns);
+  useAward('act', phase === 'over', steps((50 * points) / Math.max(1, turns), GOALS.act), `guessed ${points} points in Act It or Draw It`);
 
   const start = () => {
     setDeck(actDeck(level, Math.random));
@@ -65,7 +80,7 @@ export default function ActOrDraw() {
 
   if (phase === 'ready' || phase === 'over' || !card) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-6 text-center">
+      <div className={`flex flex-1 flex-col items-center justify-center gap-6 text-center ${resting}`}>
         <Confetti burst={parties} />
         {phase === 'over' ? (
           <>
@@ -92,7 +107,7 @@ export default function ActOrDraw() {
   return (
     <div className="flex flex-1 flex-col items-center gap-6 text-center">
       <ScoreBoard scores={scores} turn={team} />
-      <div className="flex w-full max-w-xl flex-1 flex-col items-center justify-center gap-6">
+      <div className={`flex w-full max-w-xl flex-1 flex-col items-center justify-center gap-6 ${resting}`}>
         {phase === 'pass' && (
           <>
             <p className="font-festive text-3xl font-bold sm:text-4xl">Team {TEAMS[team].name}: send one player!</p>
@@ -104,7 +119,8 @@ export default function ActOrDraw() {
         )}
         {phase === 'look' && (
           <>
-            <Paper className="w-full">
+            {/* A secret: the live TV shows a covered card. */}
+            <Paper data-tv-hide="" className="w-full">
               <p className="font-festive text-2xl font-semibold">
                 <span aria-hidden="true">{how.emoji}</span> {how.text}
               </p>
@@ -117,7 +133,7 @@ export default function ActOrDraw() {
               <p className="text-xmas-ink/80">{how.rule}</p>
             </Paper>
             <Button
-              className="px-8 text-2xl"
+              size="big"
               onClick={() => {
                 countdown.start(seconds);
                 setPhase('play');
@@ -125,6 +141,9 @@ export default function ActOrDraw() {
               }}
             >
               Hide it and start
+            </Button>
+            <Button look="plain" onClick={() => setDeck(otherCard(deck, at))}>
+              <Shuffle size={20} aria-hidden="true" /> Another card
             </Button>
           </>
         )}

@@ -11,6 +11,7 @@ import { HINT_MINUTES, ROOMS, STORY, opens, tidyAnswer, type EscapeSet } from '@
 import { Button, Choice, Confetti, Paper, clock } from './kit';
 import PuzzleView from './PuzzleView';
 import { sfx } from './sound';
+import { award, useStatus } from './tv/onair';
 
 const SAVE_KEY = 'rh-christmas:escape';
 
@@ -66,6 +67,9 @@ export default function EscapeRoom() {
   };
 
   const playing = game !== null && game.finishedAt === null;
+  const total = game ? ROOMS[game.set].locks.length : 0;
+  const openLocks = game?.opened.length ?? 0;
+  useStatus(!game ? '' : playing ? `${openLocks} of ${total} locks are open` : 'The workshop is open!', openLocks, total);
   useEffect(() => {
     if (!playing) return;
     const timer = window.setInterval(() => setNow(Date.now()), 500);
@@ -94,7 +98,7 @@ export default function EscapeRoom() {
           onChange={(v) => setCards(v === 'cards')}
         />
         <Button
-          className="px-10 text-xl"
+          size="big"
           onClick={() => {
             const start = Date.now();
             setNow(start);
@@ -153,6 +157,7 @@ export default function EscapeRoom() {
     }
     const opened = [...game.opened, lock.id];
     const all = opened.length === room.locks.length;
+    award('escape', opened.length, all ? `opened the workshop in ${clock(Math.round((Date.now() - game.startedAt) / 1000))}` : `opened ${opened.length} of ${total} locks`);
     change({ ...game, opened, finishedAt: all ? Date.now() : null });
     setTyped('');
     setWrong(0);
@@ -168,6 +173,14 @@ export default function EscapeRoom() {
 
   return (
     <div className="flex flex-1 flex-col gap-4">
+      {/* All teams have the same puzzles, so the TV gets a card of its own and not the codes. */}
+      <div data-tv-card="" className="hidden">
+        <div className="fixed left-0 top-0 z-40 flex h-full w-full flex-col items-center justify-center bg-gradient-to-b from-xmas-night to-xmas-dusk text-center font-festive font-bold">
+          <p className="text-[14vmin] leading-tight">{room.locks.map((l) => (game.opened.includes(l.id) ? '🔓' : '🔒')).join('')}</p>
+          <p className={`text-[24vmin] leading-tight tabular-nums ${left <= 300 ? 'text-xmas-gold' : ''}`}>{left > 0 ? clock(left) : `+${clock(-left)}`}</p>
+          <p className="text-[7vmin]">{hintsUsed === 0 ? 'No hints so far' : hintsUsed === 1 ? '1 hint' : `${hintsUsed} hints`}</p>
+        </div>
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div role="group" aria-label="The five locks" className="flex gap-2">
           {room.locks.map((l, i) => {
@@ -195,7 +208,7 @@ export default function EscapeRoom() {
       </div>
       {left <= 0 && <p className="rounded-2xl bg-white/10 px-4 py-2 text-center font-festive text-lg font-semibold">The time is up, but the presents still need you. Finish it!</p>}
 
-      <Paper className="flex flex-col gap-6">
+      <Paper data-tv-skip="" className="flex flex-col gap-6">
         <div className="text-center">
           <h2 className="font-festive text-2xl font-bold sm:text-3xl">
             Lock {at + 1}: {lock.title}

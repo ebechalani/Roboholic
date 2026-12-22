@@ -21,6 +21,7 @@ import { makeBingoCards, type BingoCard, type BingoSize } from '@/lib/christmas/
 import { KINDS, PLANS, TONIGHT, planClock, planMinutes, type PlanActivity, type PlanId } from '@/lib/christmas/plan';
 import { WORD_LEVELS, makeCountSheet, makeSudoku, makeWordSearch, type CountLevel, type CountSheet, type Sudoku, type SudokuSize, type WordLevel, type WordSearch } from '@/lib/christmas/puzzles';
 import { AnswerSheet, BingoSheet, CountingSheet, HuntSheet, LockSheet, PaperGamesSheet, PlanSheet, SudokuSheet, WordSearchSheet } from './PrintSheets';
+import { LiveTv } from './tv/TvHelp';
 
 type Sheet =
   | { kind: 'plan' }
@@ -179,12 +180,19 @@ export default function CoachPlan() {
   const plan = PLANS.find((p) => p.id === tab)!;
   const times = useMemo(() => planClock(plan, start), [plan, start]);
 
-  // After printing cards, Ctrl+P prints the plan again.
+  // After printing cards, Ctrl+P prints the plan again. The cards stay until the page is
+  // touched: some tablets say "printed" before they have even looked at the page.
+  const plain = sheet.kind === 'plan';
   useEffect(() => {
-    const back = () => setSheet({ kind: 'plan' });
-    window.addEventListener('afterprint', back);
-    return () => window.removeEventListener('afterprint', back);
-  }, []);
+    if (plain) return;
+    const back = () => flushSync(() => setSheet({ kind: 'plan' }));
+    window.addEventListener('pointerdown', back, true);
+    window.addEventListener('keydown', back, true);
+    return () => {
+      window.removeEventListener('pointerdown', back, true);
+      window.removeEventListener('keydown', back, true);
+    };
+  }, [plain]);
 
   const print = (what: Sheet) => {
     // The sheet has to be on the page before the print window opens.
@@ -205,12 +213,14 @@ export default function CoachPlan() {
             <div className="mb-8 rounded-2xl border border-blue-100 bg-blue-50 p-5">
               <p className="font-bold text-gray-900">The games are open to everybody, without a login.</p>
               <p className="mt-1 text-sm text-gray-700">
-                Open this address on every tablet and laptop: <strong>roboholic.vercel.app/christmas</strong>. No names are asked and nothing is saved online.
+                Open this address on every tablet and laptop: <strong>roboholic.vercel.app/christmas</strong>. No names are asked. Only a group that goes on the live TV sends its game out of the tablet.
               </p>
               <a href="/christmas" target="_blank" rel="noreferrer" className={`${PLAIN} mt-3`}>
                 <Gamepad2 size={16} aria-hidden="true" /> Open the games
               </a>
             </div>
+
+            <LiveTv />
 
             <section>
               <h2 className="mb-3 text-xl font-black text-gray-900">The evening before</h2>
@@ -387,7 +397,7 @@ export default function CoachPlan() {
               <div className="grid items-start gap-3 md:grid-cols-2">
                 {PAPER_GAMES.map((g) => (
                   <details key={g.title} className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
-                    <summary className="min-h-[28px] cursor-pointer font-bold text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+                    <summary className="min-h-[44px] cursor-pointer py-2.5 font-bold text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
                       {g.title}{' '}
                       <span className="text-sm font-medium text-gray-500">
                         {g.ages} · {g.minutes} min

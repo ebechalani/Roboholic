@@ -28,9 +28,12 @@ export function snapPictures(rng: Rng): Picture[] {
   return shuffled(rng, PICTURES).slice(0, 8);
 }
 
-/** The next two cards. After five turns without a pair there is always one. */
-export function nextTurn(pictures: readonly Picture[], sincePair: number, rng: Rng): SnapTurn {
-  const left = pick(rng, pictures);
+/**
+ * The next two cards. After five turns without a pair there is always one. The
+ * left card always changes: the same pair twice would look like no new turn.
+ */
+export function nextTurn(pictures: readonly Picture[], sincePair: number, rng: Rng, last: SnapTurn | null = null): SnapTurn {
+  const left = pick(rng, pictures.filter((p) => p.id !== last?.left.id));
   if (sincePair >= 5 || rng() < 0.3) return { left, right: left };
   return { left, right: pick(rng, pictures.filter((p) => p.id !== left.id)) };
 }

@@ -6,10 +6,15 @@ import type { Rng } from './rng';
 
 /** Gallops from the start to the finish: about ten seconds of tapping, so the light changes a few times. */
 export const RACE_LENGTH = 60;
-/** What a tap on STOP costs. */
-export const SLIP = 5;
+/**
+ * What a tap on STOP costs. Small children need a second to notice the light
+ * and tap on until then: with more than this they run back and forth for ever.
+ */
+export const SLIP = 2;
 /** Seconds after STOP in which a tap costs nothing: nobody can stop a finger at once. */
-export const MERCY = 0.4;
+export const MERCY = 0.6;
+/** Milliseconds between two taps of one player. No finger is faster, but a flat hand is five fingers at once. */
+export const FASTEST = 60;
 
 export interface RaceState {
   places: number[];

@@ -6,6 +6,7 @@ import { Timer } from 'lucide-react';
 import { randomInt } from '@/lib/christmas/rng';
 import { Button, COLOURS, Confetti, useCountdown } from './kit';
 import { sfx } from './sound';
+import { useStatus } from './tv/onair';
 
 const TASKS: readonly { emoji: string; text: string; seconds?: number }[] = [
   { emoji: '🐧', text: 'Walk like a penguin to the wall and back.' },
@@ -77,6 +78,7 @@ export default function PartyWheel() {
   };
 
   const now = task === null ? null : TASKS[task];
+  useStatus(spinning ? 'Round and round…' : now ? 'Everybody moves!' : 'Who wants to spin?');
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-6 lg:flex-row lg:gap-12">
       <Confetti burst={parties} />

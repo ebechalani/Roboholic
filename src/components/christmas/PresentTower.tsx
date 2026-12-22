@@ -3,8 +3,10 @@
 /** Present Tower (all ages): drop each present on the one below. What hangs over falls off. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { TOWER_LEVELS, TOWER_W, drop, newTower, slideX, towerHeight, type TowerLevel, type TowerState } from '@/lib/christmas/tower';
-import { Button, COLOURS, Choice, Confetti } from './kit';
+import { Button, COLOURS, Choice, Confetti, quick, useRest } from './kit';
 import { sfx } from './sound';
+import { GOALS, steps } from '@/lib/christmas/tv';
+import { useAward, useStatus } from './tv/onair';
 
 const H = 40; // height of a present
 const VIEW = 520;
@@ -14,7 +16,7 @@ function Gift({ n, w }: { n: number; w: number }) {
   const ribbon = Math.min(12, w / 3);
   return (
     <g>
-      <rect width={w} height={H} rx={Math.min(5, w / 4)} fill={WRAPS[n % WRAPS.length]} />
+      <rect width={w} height={H} rx={Math.min(5, w / 4)} fill={WRAPS[n % WRAPS.length]} stroke="#FFFFFF" strokeWidth={1.5} />
       <rect width={w} height={9} rx={Math.min(4, w / 4)} fill="#FFFFFF" opacity={0.22} />
       <rect x={(w - ribbon) / 2} width={ribbon} height={H} fill={COLOURS.gold} />
     </g>
@@ -29,8 +31,12 @@ export default function PresentTower() {
   const [tower, setTower] = useState<TowerState>(() => newTower('calm'));
   const [best, setBest] = useState(0);
   const [parties, setParties] = useState(0);
+  // A second tap on the present that fell must not start the next game.
+  const { calm, resting } = useRest(phase, 900);
   const slider = useRef<SVGGElement>(null);
   const x = useRef(0);
+  /** From when on a press counts. A present that has only just come is still at the wall, and a flat hand is several presses at once. */
+  const from = useRef(0);
 
   const start = useCallback(() => {
     setTower(newTower(level));
@@ -45,6 +51,7 @@ export default function PresentTower() {
     let t = 0;
     let before = performance.now();
     let handle = 0;
+    from.current = before + (tower.boxes.length === 1 ? 400 : 250);
     const next = (now: number) => {
       t += Math.min(0.05, Math.max(0, now - before) / 1000);
       before = now;
@@ -57,7 +64,7 @@ export default function PresentTower() {
   }, [phase, tower, level]);
 
   const letGo = useCallback(() => {
-    if (phase !== 'playing') return;
+    if (phase !== 'playing' || performance.now() < from.current) return;
     const next = drop(level, tower, x.current);
     setTower(next);
     if (next.over) {
@@ -77,14 +84,16 @@ export default function PresentTower() {
       if (e.key !== ' ' || e.repeat || e.target instanceof HTMLButtonElement) return;
       e.preventDefault();
       if (phase === 'playing') letGo();
-      else start();
+      else if (phase === 'ready' || calm) start();
     };
     window.addEventListener('keydown', down);
     return () => window.removeEventListener('keydown', down);
-  }, [phase, letGo, start]);
+  }, [phase, calm, letGo, start]);
 
   const height = towerHeight(tower);
   const top = tower.boxes[tower.boxes.length - 1];
+  useStatus(phase === 'ready' ? '' : `${height} ${height === 1 ? 'present' : 'presents'}${best > height ? `, best ${best}` : ''}`);
+  useAward('tower', phase === 'over', steps(height, level === 'calm' ? GOALS.towerCalm : GOALS.towerQuick), `stacked ${height} ${height === 1 ? 'present' : 'presents'}`);
   // The camera climbs with the tower.
   const climb = Math.max(0, (tower.boxes.length + 2) * H - (VIEW - 90));
 
@@ -99,7 +108,8 @@ export default function PresentTower() {
           Best <span className="tabular-nums text-xmas-gold">{best}</span>
         </span>
       </div>
-      <div className="relative w-full" style={{ maxWidth: `min(28rem, calc((var(--screen) - 14rem) * ${(TOWER_W / VIEW).toFixed(3)}))` }}>
+      {/* A phone held sideways is very low: there the tower gets all the room. */}
+      <div data-tv-view="" className="relative w-full [--rest:14rem] [@media(max-height:30rem)]:[--rest:8.5rem]" style={{ maxWidth: `min(28rem, calc((var(--screen) - var(--rest)) * ${(TOWER_W / VIEW).toFixed(3)}))` }}>
         <svg
           viewBox={`0 0 ${TOWER_W} ${VIEW}`}
           role="img"
@@ -136,32 +146,34 @@ export default function PresentTower() {
           </g>
         </svg>
         {phase !== 'playing' && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 rounded-3xl bg-xmas-night/75 p-5 text-center">
+          <div className={`absolute inset-0 flex flex-col items-center justify-center gap-4 rounded-3xl bg-xmas-night/75 p-5 text-center ${phase === 'over' ? resting : ''}`}>
             {phase === 'over' ? (
               <p className="font-festive text-4xl font-bold">
-                {height} {height === 1 ? 'present' : 'presents'} high!
+                You stacked {height} {height === 1 ? 'present' : 'presents'}!
               </p>
             ) : (
-              <p className="text-lg text-white">Tap to drop the present. Three perfect drops in a row make your tower wider again.</p>
+              <p className="text-lg text-white [@media(max-height:30rem)]:hidden">Tap to drop the present. Three perfect drops in a row make your tower wider again.</p>
             )}
-            <Button size="big" onClick={start}>
+            <Button size="big" {...quick(start)}>
               {phase === 'over' ? 'Next player' : 'Start'}
             </Button>
           </div>
         )}
       </div>
-      <Choice
-        label="How fast"
-        value={level}
-        disabled={phase === 'playing'}
-        options={(Object.keys(TOWER_LEVELS) as TowerLevel[]).map((l) => ({ value: l, label: TOWER_LEVELS[l].label, note: TOWER_LEVELS[l].ages }))}
-        onChange={(l) => {
-          setLevel(l);
-          setTower(newTower(l));
-          setBest(0);
-          setPhase('ready');
-        }}
-      />
+      <div className={phase === 'playing' ? '[@media(max-height:30rem)]:hidden' : ''}>
+        <Choice
+          label="How fast"
+          value={level}
+          disabled={phase === 'playing'}
+          options={(Object.keys(TOWER_LEVELS) as TowerLevel[]).map((l) => ({ value: l, label: TOWER_LEVELS[l].label, note: TOWER_LEVELS[l].ages }))}
+          onChange={(l) => {
+            setLevel(l);
+            setTower(newTower(l));
+            setBest(0);
+            setPhase('ready');
+          }}
+        />
+      </div>
     </div>
   );
 }

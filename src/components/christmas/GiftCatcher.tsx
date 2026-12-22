@@ -21,6 +21,8 @@ import {
 import { seededRng } from '@/lib/christmas/rng';
 import { Button, COLOURS, Choice, Confetti } from './kit';
 import { sfx } from './sound';
+import { GOALS, steps } from '@/lib/christmas/tv';
+import { award, setStatus } from './tv/onair';
 
 const STARS = (() => {
   const rng = seededRng(5);
@@ -214,9 +216,11 @@ export default function GiftCatcher() {
       pops = pops.map((p) => ({ ...p, age: p.age + dt })).filter((p) => p.age < 0.8);
       draw(c, state, pops);
       if (scoreRef.current) scoreRef.current.textContent = String(state.score);
+      setStatus(`${state.score} points`);
       if (timeRef.current) timeRef.current.textContent = String(Math.max(0, Math.ceil(ROUND_SECONDS - state.t)));
       if (state.over) {
         const { score } = state;
+        award('catcher', steps(score, GOALS.catcher), `caught ${score} points`);
         setLast(state);
         setBoard((b) => [...b, score].sort((a, z) => z - a).slice(0, 5));
         setPhase('over');

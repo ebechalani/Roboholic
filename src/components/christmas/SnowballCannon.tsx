@@ -7,24 +7,27 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Minus, Plus, RotateCcw, Wind } from 'lucide-react';
 import { BALL, CANNON_FIELD, CANNON_LEVELS, COAL, MUZZLE, STEP, shoot, type Spot } from '@/lib/christmas/cannon';
-import { Button, Confetti } from './kit';
+import { Button, Confetti, quick } from './kit';
 import { sfx } from './sound';
+import { useAward, useStatus } from './tv/onair';
 
 const { w: W, h: H, ground: GROUND } = CANNON_FIELD;
+/** A weaker shot would fall out of the side of the barrel. */
+const WEAKEST = 35;
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(v)));
 const line = (path: readonly Spot[]) => path.filter((_, i) => i % 5 === 0 || i === path.length - 1).map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
 
 function Dial({ label, unit, value, min, max, onChange }: { label: string; unit: string; value: number; min: number; max: number; onChange(v: number): void }) {
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2">
-      <Button look="plain" size="icon" aria-label={`${label}: less`} onClick={() => onChange(clamp(value - 1, min, max))}>
+      <Button look="plain" size="icon" aria-label={`${label}: less`} {...quick(() => onChange(clamp(value - 1, min, max)))}>
         <Minus size={20} aria-hidden="true" />
       </Button>
       <label className="min-w-0 flex-1 text-center font-festive text-lg font-semibold">
         {label} <span className="tabular-nums text-xmas-gold">{value}{unit}</span>
-        <input type="range" min={min} max={max} value={value} onChange={(e) => onChange(Number(e.target.value))} className="block h-8 w-full accent-xmas-gold" />
+        <input type="range" min={min} max={max} value={value} onChange={(e) => onChange(Number(e.target.value))} className="block h-11 w-full accent-xmas-gold" />
       </label>
-      <Button look="plain" size="icon" aria-label={`${label}: more`} onClick={() => onChange(clamp(value + 1, min, max))}>
+      <Button look="plain" size="icon" aria-label={`${label}: more`} {...quick(() => onChange(clamp(value + 1, min, max)))}>
         <Plus size={20} aria-hidden="true" />
       </Button>
     </div>
@@ -48,6 +51,8 @@ export default function SnowballCannon() {
   const aiming = useRef(false);
   const level = CANNON_LEVELS[n];
   const last = n === CANNON_LEVELS.length - 1;
+  useStatus(`Level ${n + 1}: ${gone.length} of ${level.coal.length} coal hit`, gone.length, level.coal.length);
+  useAward('cannon', phase === 'won', `${n + 1}`, `cleared level ${n + 1} with ${shots} ${shots === 1 ? 'snowball' : 'snowballs'}`);
 
   const open = (next: number) => {
     setN(next);
@@ -106,10 +111,11 @@ export default function SnowballCannon() {
       if (e.target instanceof HTMLInputElement || (e.key === ' ' && e.target instanceof HTMLButtonElement)) return;
       if (e.key === 'ArrowUp') setAngle((a) => clamp(a + 1, 5, 85));
       else if (e.key === 'ArrowDown') setAngle((a) => clamp(a - 1, 5, 85));
-      else if (e.key === 'ArrowRight') setPower((p) => clamp(p + 1, 20, 100));
-      else if (e.key === 'ArrowLeft') setPower((p) => clamp(p - 1, 20, 100));
-      else if (e.key === ' ') shootNow();
-      else return;
+      else if (e.key === 'ArrowRight') setPower((p) => clamp(p + 1, WEAKEST, 100));
+      else if (e.key === 'ArrowLeft') setPower((p) => clamp(p - 1, WEAKEST, 100));
+      else if (e.key === ' ') {
+        if (!e.repeat) shootNow();
+      } else return;
       e.preventDefault();
     };
     window.addEventListener('keydown', down);
@@ -147,7 +153,7 @@ export default function SnowballCannon() {
           </Button>
         </span>
       </div>
-      <div className="relative w-full" style={{ maxWidth: `min(100%, calc((var(--screen) - 18.5rem) * ${(W / H).toFixed(3)}))`, minWidth: 'min(100%, 20rem)' }}>
+      <div data-tv-view="" className="relative w-full" style={{ maxWidth: `min(100%, calc((var(--screen) - 18.5rem) * ${(W / H).toFixed(3)}))`, minWidth: 'min(100%, 20rem)' }}>
         <svg
           ref={svg}
           viewBox={`0 0 ${W} ${H}`}
@@ -212,10 +218,11 @@ export default function SnowballCannon() {
       </p>
       <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:gap-5">
         <Dial label="Angle" unit="°" value={angle} min={5} max={85} onChange={setAngle} />
-        <Button look="berry" size="big" className="order-last sm:order-none" disabled={phase !== 'aim'} onClick={shootNow}>
+        {/* On a phone right under the picture, or it is below the edge. */}
+        <Button look="berry" size="big" className="order-first sm:order-none" disabled={phase !== 'aim'} {...quick(shootNow)}>
           Fire!
         </Button>
-        <Dial label="Power" unit="%" value={power} min={20} max={100} onChange={setPower} />
+        <Dial label="Power" unit="%" value={power} min={WEAKEST} max={100} onChange={setPower} />
       </div>
     </div>
   );

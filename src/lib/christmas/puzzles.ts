@@ -17,7 +17,7 @@ const SLOPES: readonly Step[] = [[1, 1], [1, -1]];
 export const WORD_LEVELS: Record<WordLevel, { label: string; ages: string; size: number; words: readonly string[]; steps: readonly Step[] }> = {
   easy: { label: 'Easy', ages: 'Ages 6–7', size: 8, words: ['TREE', 'STAR', 'BELL', 'SNOW', 'GIFT', 'ELF'], steps: [ACROSS, DOWN] },
   middle: {
-    label: 'Middle',
+    label: 'Medium',
     ages: 'Ages 8–9',
     size: 11,
     words: ['SANTA', 'SLEIGH', 'CANDLE', 'COOKIE', 'ROBOT', 'WINTER', 'ANGEL', 'LIGHTS', 'SCARF', 'CAROL'],
@@ -58,8 +58,17 @@ export function countWord(letters: readonly (string | null)[], size: number, wor
   return found;
 }
 
-// Without vowels no other word can appear by accident.
 const FILL = 'BCDGHJLMNPQRSTVWXZ';
+
+/**
+ * Words that no child should find. Letters meet by accident, more often than
+ * you would think: a grid that spells one of these, in any direction, is
+ * thrown away.
+ */
+export const RUDE: readonly string[] = [
+  'SEX', 'ASS', 'ARSE', 'TIT', 'CUM', 'FAG', 'PORN', 'SHIT', 'PISS', 'RAPE', 'NAZI', 'CUNT', 'COCK', 'DICK', 'FUCK', 'SLUT', 'BITCH', 'NIGG',
+  'CUL', 'CON', 'PUTE', 'BITE', 'MERDE', 'KOS',
+];
 
 export function makeWordSearch(level: WordLevel, rng: Rng): WordSearch {
   const { size, words, steps } = WORD_LEVELS[level];
@@ -83,9 +92,11 @@ export function makeWordSearch(level: WordLevel, rng: Rng): WordSearch {
         }
         return false;
       });
-    // A short word can also turn up inside the others: then start again.
-    if (!fits || words.some((w) => countWord(grid, size, w) !== 1)) continue;
-    return { size, words, letters: grid.map((l) => l ?? FILL[randomInt(rng, FILL.length)]), used: grid.map((l) => l !== null) };
+    if (!fits) continue;
+    const letters = grid.map((l) => l ?? FILL[randomInt(rng, FILL.length)]);
+    // Every word exactly once: a short one can also turn up inside the others. Otherwise start again.
+    if (words.some((w) => countWord(letters, size, w) !== 1) || RUDE.some((w) => countWord(letters, size, w) > 0)) continue;
+    return { size, words, letters, used: grid.map((l) => l !== null) };
   }
 }
 

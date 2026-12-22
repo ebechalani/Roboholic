@@ -4,11 +4,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SNAP_GOAL, SNAP_LEVELS, isSnap, nextTurn, snapPictures, type SnapLevel, type SnapTurn } from '@/lib/christmas/snap';
 import type { Picture } from '@/lib/christmas/pictures';
-import { Button, Choice, Confetti } from './kit';
+import { Button, Choice, Confetti, isKey, quick, useRest } from './kit';
 import { sfx } from './sound';
 import { ScoreBoard, TEAMS } from './teams';
+import { useAward, useStatus } from './tv/onair';
 
-const KEYS = ['a', 'l'] as const;
+const KEYS = ['A', 'L'] as const;
 /** Milliseconds the result stays on the screen. */
 const PAUSE = 1300;
 
@@ -23,11 +24,14 @@ export default function SantaSnap() {
   const [parties, setParties] = useState(0);
   const pictures = useRef<Picture[]>([]);
   const since = useRef(0);
+  const last = useRef<SnapTurn | null>(null);
+  const buttons = useRef<HTMLDivElement>(null);
   // Two hands can land between two drawings: only the first one counts.
   const taken = useRef(true);
 
   const deal = useCallback(() => {
-    const next = nextTurn(pictures.current, since.current, Math.random);
+    const next = nextTurn(pictures.current, since.current, Math.random, last.current);
+    last.current = next;
     since.current = isSnap(next) ? 0 : since.current + 1;
     taken.current = false;
     setTurn(next);
@@ -66,10 +70,13 @@ export default function SantaSnap() {
       if (phase !== 'cards' || !turn || taken.current) return;
       taken.current = true;
       const right = isSnap(turn);
-      const next = scores.map((s, i) => (i === player ? Math.max(0, s + (right ? 1 : -1)) : s)) as [number, number];
+      // A wrong hit is a point for the other one. If it only cost a point, a child
+      // that hits all the time would take every turn, and nobody could ever win.
+      const winner = right ? player : 1 - player;
+      const next = scores.map((s, i) => (i === winner ? s + 1 : s)) as [number, number];
       setScores(next);
-      setNote(right ? `${TEAMS[player].name} was first!` : `Oops, ${TEAMS[player].name}! Not a pair: one point less.`);
-      if (next[player] >= SNAP_GOAL) {
+      setNote(right ? `${TEAMS[player].name} was first!` : `Oops, ${TEAMS[player].name}! Not a pair: a point for ${TEAMS[winner].name}.`);
+      if (next[winner] >= SNAP_GOAL) {
         sfx.win();
         setParties((p) => p + 1);
         setPhase('over');
@@ -84,7 +91,7 @@ export default function SantaSnap() {
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      const player = KEYS.indexOf(e.key.toLowerCase() as (typeof KEYS)[number]);
+      const player = KEYS.findIndex((k) => isKey(e, k));
       if (player >= 0 && !e.repeat) hit(player as 0 | 1);
     };
     window.addEventListener('keydown', down);
@@ -92,11 +99,21 @@ export default function SantaSnap() {
   }, [hit]);
 
   const playing = phase === 'cards' || phase === 'result';
-  const card = 'flex aspect-[3/4] w-[min(38vw,calc(var(--screen)*0.3))] items-center justify-center rounded-3xl bg-xmas-cream text-xmas-ink shadow-xl';
+  const top = Math.max(...scores);
+  useStatus(phase === 'ready' ? '' : `${scores[0]} to ${scores[1]}`, top, SNAP_GOAL);
+  useAward('snap', phase === 'over', Object.keys(SNAP_LEVELS).indexOf(level) + 1, `finished Santa Snap ${top} to ${Math.min(...scores)}`);
+  // Both hands are still flying when the last point is made.
+  const { resting } = useRest(playing ? 'playing' : phase, 1500);
+  // On a phone that is held sideways the buttons would start below the edge.
+  useEffect(() => {
+    if (playing) buttons.current?.scrollIntoView({ block: 'nearest' });
+  }, [playing]);
+  // The height is written out: an iPad from before 2021 does not know aspect-ratio.
+  const card = 'flex h-[min(50.7vw,calc(var(--screen)*0.4))] w-[min(38vw,calc(var(--screen)*0.3))] items-center justify-center rounded-3xl bg-xmas-cream text-xmas-ink shadow-xl';
 
   if (!playing) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-6 text-center">
+      <div className={`flex flex-1 flex-col items-center justify-center gap-6 text-center ${resting}`}>
         <Confetti burst={parties} />
         {phase === 'over' && (
           <>
@@ -105,7 +122,7 @@ export default function SantaSnap() {
           </>
         )}
         <p className="max-w-md text-xl text-white/90">
-          {SNAP_LEVELS[level].rule} A wrong hit costs a point. The first with {SNAP_GOAL} points wins.
+          {SNAP_LEVELS[level].rule} A wrong hit is a point for the other one. The first with {SNAP_GOAL} points wins.
         </p>
         <Choice
           label="Level"
@@ -121,9 +138,9 @@ export default function SantaSnap() {
   }
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-between gap-4">
+    <div className="flex flex-1 touch-pan-y flex-col items-center justify-between gap-4">
       <ScoreBoard scores={scores} />
-      <div className="flex items-center justify-center gap-4 sm:gap-8">
+      <div data-tv-view="" className="flex items-center justify-center gap-4 sm:gap-8">
         <div className={card}>
           <span className="text-[min(20vw,calc(var(--screen)*0.15))] leading-none" role="img" aria-label={turn?.left.word}>
             {turn?.left.emoji}
@@ -142,20 +159,17 @@ export default function SantaSnap() {
       <p aria-live="polite" className="min-h-[2rem] text-center font-festive text-xl font-semibold text-xmas-gold">
         {note}
       </p>
-      <div className="grid w-full grid-cols-2 gap-4">
+      <div ref={buttons} className="grid w-full grid-cols-2 gap-4">
         {([0, 1] as const).map((p) => (
           <button
             key={p}
             type="button"
-            onPointerDown={() => hit(p)}
-            onClick={(e) => {
-              if (e.detail === 0) hit(p); // from the keyboard
-            }}
-            className="flex h-[clamp(6rem,22vh,12rem)] touch-none flex-col items-center justify-center rounded-3xl font-festive text-3xl font-bold shadow-xl active:brightness-75 focus:outline-none focus-visible:ring-4 focus-visible:ring-white sm:text-4xl"
+            {...quick(() => hit(p))}
+            className="flex h-[clamp(6rem,22vh,12rem)] touch-none flex-col items-center justify-center rounded-3xl font-festive text-3xl font-bold shadow-xl active:scale-[0.97] focus:outline-none focus-visible:ring-4 focus-visible:ring-white sm:text-4xl"
             style={{ background: TEAMS[p].colour, color: TEAMS[p].ink }}
           >
             {TEAMS[p].name}
-            <span className="text-base font-medium">key {KEYS[p].toUpperCase()}</span>
+            <span className="text-base font-medium">key {KEYS[p]}</span>
           </button>
         ))}
       </div>

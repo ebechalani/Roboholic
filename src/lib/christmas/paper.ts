@@ -23,11 +23,11 @@ export const PAPER_GAMES: readonly PaperGame[] = [
     title: 'Roll a snowman',
     ages: 'Ages 4–8',
     minutes: 10,
-    needs: 'One die, a sheet and a pencil for each child',
+    needs: 'One dice for every 3–4 children, a sheet and a pencil for each child',
     steps: [
-      'Write on the board: 1 = body, 2 = head, 3 = eyes, 4 = carrot nose, 5 = hat, 6 = arms.',
-      'Take turns with the die. Draw the part you rolled. The body comes first, then the head, then the rest.',
-      'You have that part already? Pass the die on. The first complete snowman wins.',
+      'Draw on the board, each next to its dots: 1 = body, 2 = head, 3 = eyes, 4 = carrot nose, 5 = hat, 6 = arms.',
+      'Take turns with the dice. Draw the part you rolled. The body comes first, then the head, then the rest.',
+      'You have that part already? Pass the dice on. The first complete snowman wins.',
     ],
   },
   {
@@ -47,7 +47,7 @@ export const PAPER_GAMES: readonly PaperGame[] = [
     minutes: 10,
     needs: 'One sheet and a pencil for each child, free floor space',
     steps: [
-      'Everybody writes a question for the others, for example: what is your favourite Christmas food?',
+      'Everybody writes a question for the others, for example: what is your favourite Christmas food? Younger ones draw a thing, and the finder says what it is.',
       'Crumple the sheets into snowballs. Two teams, one line in the middle. Throw for 30 seconds, never at faces.',
       'Stop! Everybody picks up one snowball, reads the question out loud and answers it.',
     ],
@@ -66,10 +66,10 @@ export const PAPER_GAMES: readonly PaperGame[] = [
   {
     title: 'Find the sleigh',
     ages: 'Ages 8 and up',
-    minutes: 20,
-    needs: 'Two 8 × 8 grids with A–H and 1–8 for each child',
+    minutes: 25,
+    needs: 'Squared paper and a pencil for each child',
     steps: [
-      'Hide on your first grid: one sleigh (4 squares), two reindeer (3 squares each) and three presents (1 square each).',
+      'Everybody draws two 8 × 8 grids with A–H and 1–8. Hide on the first one: a sleigh (4 squares in a straight line), two reindeer (3 squares each, straight too) and three presents (1 square each).',
       'Take turns to call a square: D5! The other says snow (miss) or found (hit). Mark your calls on the second grid.',
       'Whoever finds everything first wins.',
     ],
@@ -89,10 +89,10 @@ export const PAPER_GAMES: readonly PaperGame[] = [
     title: 'Present by air mail',
     ages: 'Ages 7 and up',
     minutes: 20,
-    needs: 'Two sheets for each child, tape, three hoops or tape circles on the floor',
+    needs: 'Two sheets and a pencil for each child, tape, three hoops or tape circles on the floor',
     steps: [
       'Everybody folds a paper plane and writes their name on it.',
-      'The circles are chimneys at 2, 4 and 6 metres: 1, 3 and 5 points. Three flights each.',
+      'Fly from a line on the floor. The circles are chimneys at 2, 4 and 6 metres: 1, 3 and 5 points. Three flights each. Nobody stands in front of the line: everybody flies, then everybody fetches.',
       'Change one thing on your plane, only one, and fly again. Did it get better? That is how engineers test.',
     ],
   },
@@ -100,7 +100,7 @@ export const PAPER_GAMES: readonly PaperGame[] = [
     title: 'Star on the tower',
     ages: 'Ages 8 and up',
     minutes: 20,
-    needs: 'Ten sheets, 50 cm of tape and one paper star for each team of 3–4',
+    needs: 'Ten sheets, 50 cm of tape and one paper star for each team of 3–4, a tape measure',
     steps: [
       'Build the highest tower that carries the star. You have 12 minutes, and only the ten sheets and the tape.',
       'Say when 5 minutes and 1 minute are left. Then hands off!',
@@ -113,8 +113,8 @@ export const PAPER_GAMES: readonly PaperGame[] = [
     minutes: 15,
     needs: 'A sheet with five columns and a pencil for each child or pair',
     steps: [
-      'Columns: food, country, present, something cold, a name. One child says the alphabet silently, another says stop: that is the letter.',
-      'Fill every column with a word that starts with this letter. The first one who is ready says stop, and all pencils go down.',
+      'Columns: food, country, present, something cold, a name. One child says the alphabet silently, another says stop: that is the letter. Skip Q, U, X, Y and Z.',
+      'Fill every column with a word that starts with this letter. The first one who has finished says stop, or the coach does after 2 minutes, and all pencils go down.',
       '10 points for a word nobody else has, 5 points for a word that others have too. Play five letters.',
     ],
   },

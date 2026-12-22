@@ -2,12 +2,14 @@
 
 /** Reindeer Race (2–4 players, one screen): tap to gallop on GO, stand still on STOP. */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { RACE_LENGTH, newRace, passTime, tap, type RaceState } from '@/lib/christmas/race';
-import { Button, Choice, Confetti } from './kit';
+import { FASTEST, RACE_LENGTH, newRace, passTime, tap, type RaceState } from '@/lib/christmas/race';
+import { Button, Choice, Confetti, isKey, quick, useRest } from './kit';
 import { sfx } from './sound';
 import { TEAMS } from './teams';
+import { GOALS, steps } from '@/lib/christmas/tv';
+import { useAward, useStatus } from './tv/onair';
 
-const KEYS = ['a', 'f', 'j', 'l'] as const;
+const KEYS = ['A', 'F', 'J', 'L'] as const;
 
 type Phase = 'ready' | 'count' | 'racing' | 'over';
 
@@ -21,6 +23,10 @@ export default function ReindeerRace() {
   const [parties, setParties] = useState(0);
   // Four hands tap at once, so the race itself lives here and the screen follows.
   const latest = useRef(race);
+  const lastTap = useRef([0, 0, 0, 0]);
+  const [races, setRaces] = useState(0);
+  useStatus(phase === 'racing' ? 'Gallop!' : phase === 'over' ? `${races} ${races === 1 ? 'race' : 'races'} so far` : 'On your marks', Math.round(Math.max(...race.places)), RACE_LENGTH);
+  useAward('race', phase === 'over', steps(races, GOALS.race), `ran ${races} reindeer ${races === 1 ? 'race' : 'races'}`);
 
   const show = useCallback((s: RaceState) => {
     latest.current = s;
@@ -71,13 +77,16 @@ export default function ReindeerRace() {
 
   const gallop = useCallback(
     (player: number) => {
-      if (phase !== 'racing' || player >= latest.current.places.length) return;
+      const now = performance.now();
+      if (phase !== 'racing' || player >= latest.current.places.length || now - lastTap.current[player] < FASTEST) return;
+      lastTap.current[player] = now;
       const { state, result } = tap(latest.current, player);
       if (result === 'nothing') return;
       show(state);
       if (result === 'slip') setSlips((s) => (s.includes(player) ? s : [...s, player]));
       if (state.winner !== null) {
         const { winner } = state;
+        setRaces((n) => n + 1);
         setWins((w) => w.map((n, i) => (i === winner ? n + 1 : n)));
         setParties((p) => p + 1);
         setPhase('over');
@@ -89,24 +98,30 @@ export default function ReindeerRace() {
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      const player = KEYS.indexOf(e.key.toLowerCase() as (typeof KEYS)[number]);
+      const player = KEYS.findIndex((k) => isKey(e, k));
       if (player >= 0 && !e.repeat) gallop(player);
     };
     window.addEventListener('keydown', down);
     return () => window.removeEventListener('keydown', down);
   }, [gallop]);
 
+  // The others are still tapping when the winner comes home.
+  const { resting } = useRest(phase, 1500);
   const go = phase === 'racing' && race.go;
-  const sign =
-    phase === 'count' ? { text: String(count), look: 'bg-white/15 text-white' }
-    : phase === 'racing' ? (race.go ? { text: 'GO!', look: 'bg-[#1E9E57] text-white' } : { text: 'STOP', look: 'bg-[#D7263D] text-white' })
-    : phase === 'over' && race.winner !== null ? { text: `${TEAMS[race.winner].name} wins!`, look: 'bg-xmas-gold text-xmas-ink' }
-    : { text: 'Ready?', look: 'bg-white/15 text-white' };
+  // With a picture: some children cannot read yet, and some cannot tell red from green.
+  const winner = phase === 'over' && race.winner !== null ? TEAMS[race.winner] : null;
+  const sign = winner
+    ? { picture: '🏆', text: `${winner.name} wins!`, colour: winner.colour, ink: winner.ink }
+    : phase === 'racing'
+      ? { picture: race.go ? '🦌💨' : '✋', text: race.go ? 'GO!' : 'STOP', colour: race.go ? '#1E7A4B' : '#D7263D', ink: '#FFFFFF' }
+      : { picture: '', text: phase === 'count' ? String(count) : 'Ready?', colour: '#2B3F6B', ink: '#FFFFFF' };
 
   return (
-    <div className="flex flex-1 flex-col items-center gap-4">
+    <div className="flex flex-1 touch-pan-y flex-col items-center gap-4">
       <Confetti burst={parties} />
-      <p aria-live="assertive" className={`w-full max-w-md rounded-3xl py-3 text-center font-festive text-4xl font-bold sm:text-5xl ${sign.look}`}>
+      {/* It stays in sight on a phone that is held sideways. */}
+      <p aria-live="assertive" className="sticky top-0 z-10 w-full max-w-md rounded-3xl py-3 text-center font-festive text-4xl font-bold sm:text-5xl" style={{ background: sign.colour, color: sign.ink }}>
+        {sign.picture && <span aria-hidden="true">{sign.picture} </span>}
         {sign.text}
       </p>
       <ul className="w-full space-y-2" aria-label="The race track">
@@ -114,6 +129,9 @@ export default function ReindeerRace() {
           <li key={TEAMS[i].name} className="relative h-[clamp(3.25rem,9vh,5.5rem)] overflow-hidden rounded-2xl bg-[#EAF3FF]" style={{ borderLeft: `10px solid ${TEAMS[i].colour}` }}>
             <span className="sr-only">
               {TEAMS[i].name}: {Math.round((place / RACE_LENGTH) * 100)} of 100
+            </span>
+            <span aria-hidden="true" className="absolute inset-0 flex items-center justify-center font-festive text-lg font-bold" style={{ color: slips.includes(i) && !go ? '#A61E37' : 'rgba(20,33,61,0.6)' }}>
+              {slips.includes(i) && !go ? 'Slipped!' : TEAMS[i].name}
             </span>
             {/* The finish. */}
             <span aria-hidden="true" className="absolute inset-y-0 right-12 w-3" style={{ background: 'repeating-linear-gradient(0deg,#14213D 0 7px,#FFFFFF 7px 14px)' }} />
@@ -124,13 +142,12 @@ export default function ReindeerRace() {
             >
               🦌
             </span>
-            {slips.includes(i) && !go && <span className="absolute inset-y-0 left-1/2 flex -translate-x-1/2 items-center font-festive text-lg font-bold text-[#A61E37]">Slipped!</span>}
           </li>
         ))}
       </ul>
       {phase === 'ready' || phase === 'over' ? (
-        <div className="flex flex-col items-center gap-4 text-center">
-          <p className="max-w-lg text-lg text-white/90">Tap your button as fast as you can on GO. Tap on STOP, and you slide back on the ice!</p>
+        <div className={`flex flex-col items-center gap-4 text-center ${phase === 'over' ? resting : ''}`}>
+          <p className="max-w-lg text-lg text-white/90">Tap your button as fast as you can on GO. Do not tap on STOP: you slide back on the ice!</p>
           <Choice
             label="How many players"
             value={players}
@@ -152,20 +169,17 @@ export default function ReindeerRace() {
           )}
         </div>
       ) : (
-        <div className="mt-auto grid w-full gap-3" style={{ gridTemplateColumns: `repeat(${players}, minmax(0, 1fr))` }}>
+        <div data-tv-aside="" className="mt-auto grid w-full gap-3" style={{ gridTemplateColumns: `repeat(${players}, minmax(0, 1fr))` }}>
           {race.places.map((_, i) => (
             <button
               key={TEAMS[i].name}
               type="button"
-              onPointerDown={() => gallop(i)}
-              onClick={(e) => {
-                if (e.detail === 0) gallop(i);
-              }}
-              className="flex h-[clamp(7rem,26vh,13rem)] touch-none flex-col items-center justify-center rounded-3xl font-festive text-xl font-bold shadow-xl active:brightness-75 focus:outline-none focus-visible:ring-4 focus-visible:ring-white sm:text-4xl"
+              {...quick(() => gallop(i))}
+              className="flex h-[clamp(7rem,26vh,13rem)] touch-none flex-col items-center justify-center rounded-3xl font-festive text-xl font-bold shadow-xl active:scale-[0.97] focus:outline-none focus-visible:ring-4 focus-visible:ring-white sm:text-4xl"
               style={{ background: TEAMS[i].colour, color: TEAMS[i].ink }}
             >
               {TEAMS[i].name}
-              <span className="text-base font-medium">key {KEYS[i].toUpperCase()}</span>
+              <span className="text-base font-medium">key {KEYS[i]}</span>
             </button>
           ))}
         </div>

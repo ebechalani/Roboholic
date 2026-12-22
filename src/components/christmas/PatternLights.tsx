@@ -9,6 +9,8 @@ import { useState } from 'react';
 import { ROUNDS, makeRound, type BulbId } from '@/lib/christmas/patterns';
 import { Button, COLOURS, Confetti } from './kit';
 import { sfx } from './sound';
+import { GOALS } from '@/lib/christmas/tv';
+import { useStatus, useSteps } from './tv/onair';
 
 const NAMES: Record<BulbId, string> = {
   red: 'red circle',
@@ -101,6 +103,8 @@ export default function PatternLights() {
   const [solved, setSolved] = useState(false);
   const [parties, setParties] = useState(0);
   const finished = n >= ROUNDS;
+  useStatus(finished ? 'The whole tree is shining!' : `${n} of ${ROUNDS} lights`, n, ROUNDS);
+  useSteps('patterns', n, GOALS.patterns, finished ? 'lit up the whole tree' : `lit up ${n} lights`);
 
   const choose = (id: BulbId) => {
     if (solved || finished) return;

@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Headphones, RotateCcw, Square } from 'lucide-react';
 import { Button, Choice, Confetti } from './kit';
 import { playNotes, sfx } from './sound';
+import { useAward, useStatus } from './tv/onair';
 
 const KEYS = [
   { key: 'A', note: 'C', hz: 261.63, colour: '#D7263D', stripe: '#DE4D60' },
@@ -62,6 +63,8 @@ export default function CandyPiano() {
   const song = way === 'free' ? null : SONGS[way];
   const finished = song !== null && at >= song.notes.length;
   const next = song && !finished ? song.notes[at][0] : null;
+  useStatus(song ? (finished ? `Bravo! ${song.title}` : song.title) : 'Playing freely', at, song?.notes.length ?? 0);
+  useAward('piano', finished, way === 'jingle' ? 3 : 2, `played ${song?.title ?? 'a song'}`);
 
   const silence = useCallback(() => {
     stopSong.current?.();
@@ -221,7 +224,7 @@ export default function CandyPiano() {
           </Button>
         )}
       </div>
-      <p className="max-w-xl text-center text-white/80">
+      <p data-tv-aside="" className="max-w-xl text-center text-white/80">
         With a Makey Makey: hold EARTH in one hand, connect the holes A, S, D, F and G on the back to five clementines, and touch them.
       </p>
     </div>

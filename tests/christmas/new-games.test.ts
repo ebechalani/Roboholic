@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ACT_LEVELS, actDeck, type ActLevel } from '@/lib/christmas/act';
+import { ACT_LEVELS, actDeck, cardAt, otherCard, type ActLevel } from '@/lib/christmas/act';
 import { BALL, CANNON_FIELD, CANNON_LEVELS, shoot } from '@/lib/christmas/cannon';
 import { FLAKE_R, FLAKE_TURNS, strokePath, surpriseFlake } from '@/lib/christmas/flake';
 import { MAZE_LEVELS, follow, makeMaze, neighbour, route, type MazeLevel } from '@/lib/christmas/maze';
 import { PAPER_GAMES } from '@/lib/christmas/paper';
-import { WORD_LEVELS, boxWidth, countWord, makeCountSheet, makeSudoku, makeWordSearch, solveSudoku, type WordLevel } from '@/lib/christmas/puzzles';
+import { RUDE, WORD_LEVELS, boxWidth, countWord, makeCountSheet, makeSudoku, makeWordSearch, solveSudoku, type WordLevel } from '@/lib/christmas/puzzles';
 import { MERCY, RACE_LENGTH, SLIP, newRace, passTime, tap } from '@/lib/christmas/race';
 import { seededRng } from '@/lib/christmas/rng';
 import { isSnap, nextTurn, snapPictures } from '@/lib/christmas/snap';
@@ -51,6 +51,38 @@ describe('Reindeer Race', () => {
     expect(slip.result).toBe('slip');
     expect(slip.state.places[0]).toBe(6 - SLIP);
     expect(tap(s, 1).state.places[1]).toBe(0);
+  });
+
+  it.each([
+    ['children of four, who notice the light after a second', 3, 4.5, 0.8, 1.3, 70],
+    ['older ones', 5, 7, 0.6, 1.2, 35],
+    ['children who never stop tapping', 3, 5, 99, 99, 120],
+  ])('comes to an end for %s', (_, slow, fast, soonest, latest, usual) => {
+    const lengths: number[] = [];
+    for (let seed = 1; seed <= 60; seed++) {
+      const rng = seededRng(seed);
+      const pace = [0, 1].map(() => slow + rng() * (fast - slow));
+      const due = [0, 0];
+      let late = soonest;
+      let s = newRace(2, rng);
+      let time = 0;
+      while (s.winner === null && time < 600) {
+        const was = s.go;
+        s = passTime(s, 0.05, rng);
+        if (s.go !== was) late = soonest + rng() * (latest - soonest);
+        time += 0.05;
+        // They tap in the rhythm of GO until they notice that it says STOP.
+        pace.forEach((p, i) => {
+          if (time < due[i] || (!s.go && s.since > late)) return;
+          due[i] = time + 1 / p;
+          s = tap(s, i).state;
+        });
+      }
+      lengths.push(time);
+    }
+    lengths.sort((a, b) => a - b);
+    expect(lengths[30]).toBeLessThan(usual);
+    expect(lengths[59]).toBeLessThan(usual * 2.5);
   });
 
   it('ends when the first one is home', () => {
@@ -138,6 +170,30 @@ describe('Snowball Cannon', () => {
 });
 
 describe('Act It or Draw It', () => {
+  it.each([2, 3, 4])('%i teams: every team acts and draws, and no card comes twice', (teams) => {
+    const deck = actDeck('little', seededRng(3));
+    const places = Array.from({ length: teams * 3 }, (_, turn) => cardAt(turn, teams, deck.length));
+    expect(new Set(places).size).toBe(places.length);
+    for (let team = 0; team < teams; team++) {
+      const how = places.filter((_, turn) => turn % teams === team).map((p) => deck[p].how);
+      expect(new Set(how).size).toBe(2);
+    }
+  });
+
+  it('another card is of the same kind, and all of them come before one comes again', () => {
+    let deck = actDeck('big', seededRng(4));
+    const all = [...deck];
+    const seen = [deck[3].word];
+    for (let i = 0; i < 9; i++) {
+      deck = otherCard(deck, 3);
+      expect(deck[3].how).toBe(all[3].how);
+      seen.push(deck[3].word);
+    }
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(deck.slice(0, 3)).toEqual(all.slice(0, 3));
+    expect(new Set(deck.map((c) => c.word))).toEqual(new Set(all.map((c) => c.word)));
+  });
+
   it.each(Object.keys(ACT_LEVELS) as ActLevel[])('%s: enough different cards for four teams and three rounds', (level) => {
     const deck = actDeck(level, seededRng(2));
     expect(deck.length).toBeGreaterThanOrEqual(12);
@@ -160,9 +216,17 @@ describe('Snowflake Maker', () => {
 });
 
 describe('puzzles to print', () => {
-  it.each(Object.keys(WORD_LEVELS) as WordLevel[])('word search %s: every word is there exactly once', (level) => {
-    for (let seed = 1; seed <= 25; seed++) {
+  it('no hidden word holds a rude one', () => {
+    // Otherwise no grid would ever be good enough, and the page would hang.
+    for (const { words } of Object.values(WORD_LEVELS)) {
+      for (const w of words) for (const r of RUDE) expect(w.includes(r) || [...w].reverse().join('').includes(r), `${r} in ${w}`).toBe(false);
+    }
+  });
+
+  it.each(Object.keys(WORD_LEVELS) as WordLevel[])('word search %s: every word is there exactly once, and no rude one', (level) => {
+    for (let seed = 1; seed <= 200; seed++) {
       const { size, words, letters } = makeWordSearch(level, seededRng(seed));
+      expect(RUDE.filter((r) => countWord(letters, size, r) > 0), `seed ${seed}`).toEqual([]);
       for (const word of words) {
         const found = countWord(letters, size, word);
         expect(Array.from(word).length).toBeLessThanOrEqual(size);

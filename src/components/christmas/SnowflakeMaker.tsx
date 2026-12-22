@@ -4,11 +4,13 @@
  * Snowflake Maker (all ages): draw one line and it appears twelve times.
  * The flake can be printed and cut out for the window.
  */
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { memo, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Dices, Printer, RotateCcw, Undo2 } from 'lucide-react';
 import { FLAKE_R, FLAKE_TURNS, strokePath, surpriseFlake, type Stroke } from '@/lib/christmas/flake';
-import { Button, Choice } from './kit';
+import { Button, Choice, useStill } from './kit';
 import { sfx } from './sound';
+import { GOALS } from '@/lib/christmas/tv';
+import { useStatus, useSteps } from './tv/onair';
 
 const PENS = [
   { name: 'White', colour: '#FFFFFF' },
@@ -19,23 +21,51 @@ const PENS = [
 ] as const;
 
 const SIDE = FLAKE_R + 20;
+/** Lines, before a finger has moved this far, are a dot. */
+const FIRST_STEP = 9;
+const STEP = 4;
+
+/** One line, twelve times. Drawn once: a flake with a hundred lines is as quick as an empty one. */
+const Line = memo(function Line({ stroke }: { stroke: Stroke }) {
+  const d = strokePath(stroke.points);
+  return (
+    // White ink cannot be seen on paper: there it is blue.
+    <g fill="none" stroke={stroke.colour} strokeWidth={stroke.width} strokeLinecap="round" strokeLinejoin="round" className={stroke.colour === PENS[0].colour ? 'print:stroke-[#1D4E89]' : undefined}>
+      {FLAKE_TURNS.map((turn) => (
+        <path key={turn} d={d} transform={turn} />
+      ))}
+    </g>
+  );
+});
+
+interface Finger {
+  line: Stroke;
+  /** It lay still while another finger drew: a hand that rests on the glass leaves no dot. */
+  rests: boolean;
+}
 
 export default function SnowflakeMaker() {
   // Every entry is a whole flake, so that undo also brings back one that was wiped.
   const [past, setPast] = useState<Stroke[][]>([]);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
-  const [now, setNow] = useState<Stroke | null>(null);
+  /** The lines that are not finished, one for each finger: two children can draw at the same time. */
+  const fingers = useRef(new Map<number, Finger>());
+  const [, draw] = useReducer((n: number) => n + 1, 0);
   const [colour, setColour] = useState<string>(PENS[0].colour);
   const [width, setWidth] = useState(10);
+  /** Lines drawn by hand: a surprise brings no stars on the TV. */
+  const [drawn, setDrawn] = useState(0);
   const svg = useRef<SVGSVGElement>(null);
-  const pen = useRef<number | null>(null);
+  useStill(svg);
+  useStatus(strokes.length === 0 ? 'A new snowflake' : `${strokes.length} ${strokes.length === 1 ? 'line' : 'lines'}, times twelve`);
+  useSteps('flake', drawn, GOALS.flake, `drew ${drawn} lines on a snowflake`);
 
   const change = (next: Stroke[]) => {
     setPast((p) => [...p.slice(-40), strokes]);
     setStrokes(next);
   };
 
-  const at = (e: ReactPointerEvent): [number, number] => {
+  const at = (e: { clientX: number; clientY: number }): [number, number] => {
     const box = svg.current!.getBoundingClientRect();
     const x = ((e.clientX - box.left) / box.width - 0.5) * 2 * SIDE;
     const y = ((e.clientY - box.top) / box.height - 0.5) * 2 * SIDE;
@@ -44,39 +74,54 @@ export default function SnowflakeMaker() {
     return [x / far, y / far];
   };
 
-  const end = (e: ReactPointerEvent) => {
-    if (pen.current !== e.pointerId) return;
-    pen.current = null;
-    if (now) change([...strokes, now]);
-    setNow(null);
+  const down = (e: ReactPointerEvent<SVGSVGElement>) => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    fingers.current.set(e.pointerId, { line: { points: [at(e)], colour, width }, rests: false });
+    draw();
+  };
+
+  const move = (e: ReactPointerEvent) => {
+    const finger = fingers.current.get(e.pointerId);
+    if (!finger) return;
+    const points = [...finger.line.points];
+    // A slow tablet reports only some of the places where the finger was, and keeps the others for those who ask.
+    const all = e.nativeEvent.getCoalescedEvents?.() ?? [];
+    for (const place of all.length > 0 ? all : [e.nativeEvent]) {
+      const p = at(place);
+      const [x, y] = points[points.length - 1];
+      if (Math.hypot(p[0] - x, p[1] - y) >= (points.length === 1 ? FIRST_STEP : STEP)) points.push(p);
+    }
+    if (points.length === finger.line.points.length) return;
+    finger.line = { ...finger.line, points };
+    fingers.current.forEach((f) => (f.rests ||= f.line.points.length === 1));
+    draw();
+  };
+
+  const up = (e: ReactPointerEvent) => {
+    const finger = fingers.current.get(e.pointerId);
+    if (!finger) return;
+    fingers.current.delete(e.pointerId);
+    if (finger.rests && finger.line.points.length === 1) return draw();
+    change([...strokes, finger.line]);
+    setDrawn((n) => n + 1);
   };
 
   return (
     <div className="flex flex-1 flex-col items-center gap-5 lg:flex-row lg:justify-center lg:gap-10">
-      <div className="w-full max-w-[min(100%,calc(var(--screen)-7rem))] flex-1 print:max-w-none">
+      {/* On an upright tablet the pens stand under the flake, and they stay in sight. */}
+      <div className="w-full max-w-[min(100%,max(18rem,calc(var(--screen)-31rem)))] flex-1 lg:max-w-[min(100%,calc(var(--screen)-7rem))] print:mx-auto print:max-w-[150mm]">
         <svg
+          data-tv-view=""
           ref={svg}
           viewBox={`${-SIDE} ${-SIDE} ${2 * SIDE} ${2 * SIDE}`}
           role="img"
           aria-label="Your snowflake. Draw on it with a finger or the mouse."
           className="block w-full cursor-crosshair touch-none"
-          onPointerDown={(e) => {
-            if (pen.current !== null) return; // One finger draws; the hand that rests on the glass does not.
-            pen.current = e.pointerId;
-            e.currentTarget.setPointerCapture(e.pointerId);
-            setNow({ points: [at(e)], colour, width });
-          }}
-          onPointerMove={(e) => {
-            if (pen.current !== e.pointerId) return;
-            const p = at(e);
-            setNow((s) => {
-              if (!s) return s;
-              const [x, y] = s.points[s.points.length - 1];
-              return Math.hypot(p[0] - x, p[1] - y) < 4 ? s : { ...s, points: [...s.points, p] };
-            });
-          }}
-          onPointerUp={end}
-          onPointerCancel={end}
+          onPointerDown={down}
+          onPointerMove={move}
+          onPointerUp={up}
+          onPointerCancel={up}
         >
           <circle r={FLAKE_R + 12} fill="#143265" className="print:fill-white" stroke="#FFFFFF" strokeOpacity={0.35} strokeWidth={3} />
           {/* Where the six arms are, very faint. */}
@@ -85,18 +130,17 @@ export default function SnowflakeMaker() {
               <path key={a} d={`M0 ${-FLAKE_R} V${FLAKE_R}`} transform={`rotate(${a})`} />
             ))}
           </g>
-          {strokes.length === 0 && !now && (
+          {strokes.length === 0 && fingers.current.size === 0 && (
             <text y={8} textAnchor="middle" fill="#FFFFFF" fontSize={30} className="pointer-events-none font-festive font-semibold print:hidden">
               Draw here!
             </text>
           )}
-          {FLAKE_TURNS.map((turn) => (
-            <g key={turn} transform={turn} fill="none" strokeLinecap="round" strokeLinejoin="round">
-              {[...strokes, ...(now ? [now] : [])].map((s, i) => (
-                // White ink cannot be seen on paper: a printed flake is blue.
-                <path key={i} d={strokePath(s.points)} stroke={s.colour} strokeWidth={s.width} className="print:stroke-[#1D4E89]" />
-              ))}
-            </g>
+          {/* Line by line, so that a new one always lies on top. */}
+          {strokes.map((stroke, i) => (
+            <Line key={i} stroke={stroke} />
+          ))}
+          {Array.from(fingers.current, ([id, finger]) => (
+            <Line key={`finger ${id}`} stroke={finger.line} />
           ))}
         </svg>
         <p className="mt-4 hidden text-center font-festive text-xl text-xmas-ink print:block">Snowflake number 1 of 1, made by ________________</p>
@@ -125,7 +169,7 @@ export default function SnowflakeMaker() {
           value={width}
           options={[
             { value: 4, label: 'Thin' },
-            { value: 10, label: 'Middle' },
+            { value: 10, label: 'Medium' },
             { value: 20, label: 'Thick' },
           ]}
           onChange={setWidth}

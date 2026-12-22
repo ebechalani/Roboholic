@@ -7,6 +7,7 @@ import { PICTURES, type Picture } from '@/lib/christmas/pictures';
 import { shuffled } from '@/lib/christmas/rng';
 import { Button } from './kit';
 import { sfx } from './sound';
+import { useStatus } from './tv/onair';
 
 export default function BingoCaller() {
   const [order, setOrder] = useState<Picture[]>(() => shuffled(Math.random, PICTURES));
@@ -16,6 +17,7 @@ export default function BingoCaller() {
   const now = n > 0 ? order[n - 1] : null;
   const called = new Set(order.slice(0, n).map((p) => p.id));
   const empty = n >= order.length;
+  useStatus(now ? `${now.word}!` : 'Get your cards', n, order.length);
 
   const next = useCallback(() => {
     if (n >= PICTURES.length) return;
@@ -37,7 +39,7 @@ export default function BingoCaller() {
   return (
     <div className="flex flex-1 flex-col items-center gap-6 lg:flex-row lg:items-center lg:justify-center lg:gap-10">
       <div className="flex w-full max-w-md flex-col items-center gap-5">
-        <div aria-live="assertive" className="flex aspect-square w-full max-w-[min(100%,46vh)] flex-col items-center justify-center rounded-[2.5rem] bg-xmas-cream text-xmas-ink shadow-xl">
+        <div data-tv-view="" aria-live="assertive" className="flex aspect-square w-full max-w-[min(100%,46vh)] flex-col items-center justify-center rounded-[2.5rem] bg-xmas-cream text-xmas-ink shadow-xl">
           {now ? (
             <>
               <span key={now.id} className="animate-fade-in-up text-[clamp(6rem,24vh,13rem)] leading-none motion-reduce:animate-none" aria-hidden="true">

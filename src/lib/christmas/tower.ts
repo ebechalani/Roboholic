@@ -9,7 +9,7 @@ export const TOWER_W = 400;
 export type TowerLevel = 'calm' | 'quick';
 
 export const TOWER_LEVELS: Record<TowerLevel, { label: string; ages: string; width: number; speed: number; faster: number; top: number; near: number }> = {
-  calm: { label: 'Calm', ages: 'Ages 4–7', width: 200, speed: 105, faster: 3, top: 190, near: 14 },
+  calm: { label: 'Calm', ages: 'Ages 4–7', width: 200, speed: 105, faster: 3, top: 320, near: 14 },
   quick: { label: 'Quick', ages: 'Ages 8 and up', width: 160, speed: 185, faster: 8, top: 430, near: 6 },
 };
 
@@ -57,7 +57,7 @@ export function drop(level: TowerLevel, s: TowerState, x: number): TowerState {
   if (s.over) return s;
   const { near, width } = TOWER_LEVELS[level];
   const under = s.boxes[s.boxes.length - 1];
-  if (Math.abs(x - under.x) <= near) {
+  if (Math.abs(x - under.x) <= Math.min(near, under.w / 2)) {
     // Near enough counts as exact. Three in a row, and the tower grows a little wider again.
     const streak = s.streak + 1;
     const w = streak % 3 === 0 ? Math.min(width, under.w + 24) : under.w;

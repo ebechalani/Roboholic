@@ -8,7 +8,7 @@ export type MazeLevel = 'small' | 'middle' | 'big';
 
 export const MAZE_LEVELS: Record<MazeLevel, { label: string; ages: string; cols: number; rows: number; gifts: number }> = {
   small: { label: 'Small', ages: 'Ages 4–5', cols: 6, rows: 4, gifts: 2 },
-  middle: { label: 'Middle', ages: 'Ages 6–8', cols: 10, rows: 7, gifts: 3 },
+  middle: { label: 'Medium', ages: 'Ages 6–8', cols: 10, rows: 7, gifts: 3 },
   big: { label: 'Big', ages: 'Ages 9 and up', cols: 17, rows: 11, gifts: 5 },
 };
 
