@@ -189,6 +189,9 @@ export default function GiftCatcher() {
   const round = versus?.n ?? 0;
   const seed = versus?.seed ?? 0;
   const stage = versus?.phase;
+  /** When the challenge ends, on the clock of this tablet. 0 without one. */
+  const ends = useRef(0);
+  ends.current = versus?.ends ?? 0;
 
   const start = useCallback(() => {
     steer.current = { dir: 0, target: null };
@@ -231,7 +234,9 @@ export default function GiftCatcher() {
       if (scoreRef.current) scoreRef.current.textContent = String(state.score);
       setStatus(`${state.score} ${state.score === 1 ? 'point' : 'points'}`);
       if (round) setScore(round, state.score);
-      if (timeRef.current) timeRef.current.textContent = String(Math.max(0, Math.ceil(ROUND_SECONDS - state.t)));
+      // In a challenge its clock counts: a group that came late has less time than the game itself would give.
+      const left = ends.current ? (ends.current - Date.now()) / 1000 : ROUND_SECONDS - state.t;
+      if (timeRef.current) timeRef.current.textContent = String(Math.max(0, Math.ceil(left)));
       if (state.over) {
         const { score } = state;
         if (score > 0) award('catcher', steps(score, GOALS.catcher), `scored ${score} ${score === 1 ? 'point' : 'points'}`);

@@ -92,7 +92,6 @@ let news: News | null = null;
 /** Which game is open. Said before the game is drawn, so that it does not wipe out the first line of the game. */
 export function setGame(game: GameId | null): void {
   if (show.game === game) return;
-  had = points;
   show = { ...NOTHING, ...points, game };
   // At once: the TV has to know it before the first picture of the new game comes.
   station?.told(true);
@@ -124,6 +123,11 @@ export function setScore(round: number, score: number, finished = false): void {
   keepPoints(next);
   show = { ...show, ...next };
   station?.told(through);
+}
+
+/** A game begins in the challenge with this number, perhaps not for the first time: what the group has there already is the least it can have. */
+export function openRound(round: number): void {
+  had = points.round === round ? points : NO_POINTS;
 }
 
 /** The points that this group has in the challenge with this number. */
@@ -199,11 +203,19 @@ export interface Round {
 
 const NO_ROUND: Round = { challenge: null, skew: 0 };
 let round = NO_ROUND;
+/** The board whose challenge `round` holds. */
+let roundOf = '';
 const roundListeners = new Set<() => void>();
 function setRound(next: Round): void {
   if (next.skew === round.skew && JSON.stringify(next.challenge) === JSON.stringify(round.challenge)) return;
   round = next;
   roundListeners.forEach((l) => l());
+}
+
+/** No TV any more: its challenge is not ours. */
+function forgetRound(): void {
+  roundOf = '';
+  setRound(NO_ROUND);
 }
 
 export const useRound = (): Round =>
@@ -323,7 +335,11 @@ class Station {
   constructor(readonly place: Place) {
     this.stopWatching = watch(place, 'links', { field: 'seat', is: place.seat }, (docs) => docs.forEach((d) => void this.called(d)));
     this.stopListening = watch(place, 'groups', { field: 'kind', is: 'challenge' }, (docs) => this.heard(docs), this.curious);
-    setRound({ challenge: null, skew: place.skew });
+    // The same TV as before (the Wi-Fi was away for a moment): the challenge that runs goes on, and the game under the fingers with it.
+    const running = roundOf === place.board ? round.challenge : null;
+    roundOf = place.board;
+    setRound({ challenge: running, skew: place.skew });
+    if (running) void this.setClock();
     this.eyes = new MutationObserver(this.changed);
     this.eyes.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
     window.addEventListener('scroll', this.changed, { passive: true });
@@ -342,7 +358,6 @@ class Station {
     this.over = true;
     this.stopWatching();
     this.stopListening();
-    setRound(NO_ROUND);
     this.eyes.disconnect();
     window.removeEventListener('scroll', this.changed);
     window.removeEventListener('resize', this.changed);
@@ -716,6 +731,7 @@ function end(notice: string): void {
   window.clearTimeout(coming);
   store(null);
   forgetPoints();
+  forgetRound();
   change({ ...OFF, notice });
 }
 
@@ -790,6 +806,7 @@ export async function leaveTv(): Promise<void> {
   window.clearTimeout(coming);
   store(null);
   forgetPoints();
+  forgetRound();
   change(OFF);
   if (place) await goodbye(place);
 }

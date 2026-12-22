@@ -79,9 +79,13 @@ export function ChallengeTitle({ challenge, skew, quiet }: { challenge: Challeng
   }, [seconds, quiet]);
   const game = gameById(challenge.game)!;
   return (
-    <span role="timer" aria-label={`Challenge, ${game.title}: ${seconds} seconds left`}>
-      <span aria-hidden="true">🏁 </span>
-      {game.title} <span className={`ml-[0.3em] inline-block rounded-[0.3em] bg-xmas-gold px-[0.4em] tabular-nums text-xmas-ink ${seconds <= 5 ? 'motion-safe:animate-pulse' : ''}`}>{clock(seconds)}</span>
+    <span role="timer" aria-label={`Challenge, ${game.title}: ${seconds} seconds left`} className="flex items-center justify-center">
+      {/* On a narrow board the name gives way, the clock does not. */}
+      <span className="min-w-0 truncate">
+        <span aria-hidden="true">🏁 </span>
+        {game.title}
+      </span>
+      <span className={`ml-[0.3em] flex-none rounded-[0.3em] bg-xmas-gold px-[0.4em] tabular-nums text-xmas-ink ${seconds <= 5 ? 'motion-safe:animate-pulse' : ''}`}>{clock(seconds)}</span>
     </span>
   );
 }
@@ -197,14 +201,15 @@ function Podium({ challenge, mayLead, onClose, onAgain }: { challenge: Challenge
   return (
     <div className={`${COVER} bg-gradient-to-b from-xmas-night to-xmas-dusk`} style={TV_SIZE}>
       <Snowfall />
-      <Fit wide={34} high={19} className="relative flex-1">
+      {/* Wide enough for the longest name with four figures of points. */}
+      <Fit wide={46} high={24} className="relative flex-1">
         <span className="font-festive text-[1.5em] font-semibold leading-tight">
           🏁 {game.emoji} {game.title}
         </span>
         {top.length === 0 ? (
           <span className="mt-[0.5em] font-festive text-[2.2em] font-bold leading-tight">Nobody has points this time. Once more?</span>
         ) : (
-          <span className="mt-[0.5em] flex flex-col gap-[0.35em]">
+          <span className="mt-[0.5em] flex max-w-full flex-col gap-[0.35em]">
             {top.map((p, i) => {
               const g = groupById(p.group)!;
               return (
@@ -216,7 +221,7 @@ function Podium({ challenge, mayLead, onClose, onAgain }: { challenge: Challenge
                 >
                   <span aria-hidden="true">{medal(i + 1)}</span>
                   <span aria-hidden="true">{g.emoji}</span>
-                  <span className="flex-1 whitespace-nowrap text-left">Team {g.name}</span>
+                  <span className="min-w-0 flex-1 truncate text-left">Team {g.name}</span>
                   <span className="whitespace-nowrap tabular-nums">
                     {p.score} · +{p.stars} ⭐
                   </span>

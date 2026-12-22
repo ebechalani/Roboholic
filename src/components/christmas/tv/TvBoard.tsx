@@ -484,6 +484,8 @@ type Banner = Item | { key: string; text: string; group: null };
 
 /** At so many stars together the whole room has a party: that way nobody has to lose for it. */
 const PARTIES = [10, 25, 50, 75, 100, 150, 200, 300, 400, 500, 750, 1000];
+/** So long a TV listens to its groups before it says who has won a challenge: their lines take a few seconds. */
+const LISTEN_FIRST = 8000;
 /** So many wait for their turn, each of them for four seconds. */
 const MOST_BANNERS = 12;
 
@@ -657,11 +659,13 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
   useEffect(() => {
     if (views === null) return;
     const before = partied.current;
+    // The stars of a challenge come while its winners fill the screen: the party waits for them.
+    if (before !== null && quietly) return;
     partied.current = Math.max(before ?? 0, reached);
     if (before === null || reached <= before) return;
     const text = `Together you have ${PARTIES[reached - 1]} stars!`;
     setBanners((all) => [...all, { key: text, text, group: null }].slice(0, MOST_BANNERS) as Banner[]);
-  }, [views, reached]);
+  }, [views, reached, quietly]);
 
   // Pictures that nobody sees well can come more slowly.
   useEffect(() => {
@@ -725,24 +729,51 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
   const allThrough = challenge !== null && phase === 'go' && tablets.length > 0 && tablets.every((v) => v.round === challenge.n && v.finished);
   // The TV of the coach says who has won: after the time and a moment for the last points, or when
   // everybody is through. With two such TVs the first word counts. (A phone sees too little for it.)
-  const judge = mayLead && !phone && challenge !== null && !challenge.result && !challenge.off && (phase === 'over' || allThrough);
+  const judge = mayLead && !phone && views !== null && challenge !== null && !challenge.result && !challenge.off && (phase === 'over' || allThrough);
+  // A TV that has only just come, or whose laptop slept, knows old points or none: it listens before it says who has won.
+  const awake = useRef(Date.now());
+  useEffect(() => {
+    let beat = Date.now();
+    const timer = window.setInterval(() => {
+      const t = Date.now();
+      // (A window that nobody sees ticks slowly too, and still hears every point.)
+      if (t - beat > 5000 && document.visibilityState === 'visible') awake.current = t;
+      beat = t;
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
   useEffect(() => {
     if (!judge || !challenge) return;
     let timer = 0;
-    let tries = 0;
-    const say = async () => {
-      const ok = await versus({ act: 'end', n: challenge.n, ranks: latest.current.map(({ group, score }) => ({ group, score })) }, true);
-      if (!ok && ++tries < 4) timer = window.setTimeout(() => void say(), 3000);
-    };
+    let over = false;
     const now = Date.now() + skew;
-    timer = window.setTimeout(() => void say(), allThrough ? Math.max(1500, challenge.starts + 5000 - now) : Math.max(0, challenge.ends + LAST_WORD - now));
-    return () => window.clearTimeout(timer);
+    const due = Date.now() + (allThrough ? Math.max(1500, challenge.starts + 5000 - now) : Math.max(0, challenge.ends + LAST_WORD - now));
+    let first = true;
+    const say = async () => {
+      // Much later than planned: this TV slept.
+      if (first && Date.now() - due > 5000) awake.current = Date.now();
+      first = false;
+      const wait = awake.current + LISTEN_FIRST - Date.now();
+      if (wait > 0) {
+        timer = window.setTimeout(() => void say(), wait);
+        return;
+      }
+      const ok = await versus({ act: 'end', n: challenge.n, ranks: latest.current.map(({ group, score }) => ({ group, score })) }, true);
+      // Again until it is said: the Wi-Fi of the TV may be away for longer than a moment.
+      if (!ok && !over) timer = window.setTimeout(() => void say(), 3000);
+    };
+    timer = window.setTimeout(() => void say(), due - Date.now());
+    return () => {
+      over = true;
+      window.clearTimeout(timer);
+    };
   }, [judge, allThrough, challenge, skew, versus]);
   const live = challenge !== null && !challenge.off && (phase === 'soon' || phase === 'go');
-  const startChallenge = (game: string) => {
+  const startChallenge = (game: string, hard: Level = level) => {
     setPanel(null);
     setBig(null);
-    void versus({ act: 'start', game, level });
+    setLevel(hard);
+    void versus({ act: 'start', game, level: hard });
   };
 
   const finish = async () => {
@@ -1058,7 +1089,7 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
       )}
 
       {challenge && !phone && panel !== 'show' && playing === null && closed !== challenge.n && (
-        <ChallengeStage challenge={challenge} phase={phase} skew={skew} mayLead={mayLead} onClose={() => setClosed(challenge.n)} onAgain={() => startChallenge(challenge.game)} />
+        <ChallengeStage challenge={challenge} phase={phase} skew={skew} mayLead={mayLead} onClose={() => setClosed(challenge.n)} onAgain={() => startChallenge(challenge.game, challenge.level)} />
       )}
 
       {problem && (

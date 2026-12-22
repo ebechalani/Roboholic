@@ -156,8 +156,8 @@ export default function ChristmasHub() {
             </>
           }
         >
-          {/* A challenge starts the game anew, and so does its end. */}
-          <Screen key={versusKey} />
+          {/* A challenge starts its game anew, and so does its end. A group in another game is left alone. */}
+          <Screen key={challenge?.challenge.game === open.id ? versusKey : 0} />
         </GameFrame>
         <TvNotice />
         {tv !== null && <TvDialog code={tv} onClose={closeTv} />}

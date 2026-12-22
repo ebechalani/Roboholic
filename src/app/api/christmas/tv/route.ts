@@ -469,8 +469,17 @@ async function challenge(db: Firestore, board: Board, body: Body) {
     const starts = now + LEAD_IN;
     const next: Challenge = { n: now, game: game.game, seed: randomInt(1, 2 ** 31 - 1), level: readLevel(body.level), starts, ends: starts + game.seconds * 1000, result: null, off: false };
     spendOnChallenge(board.board);
-    await ref.set({ kind: 'challenge', ...next, at: now });
-    return NextResponse.json({ ok: true, challenge: next, now });
+    spend(board.board, 'reads');
+    const made = await inTurn(ref, () =>
+      db.runTransaction(async (t) => {
+        const old = readChallenge((await t.get(ref)).data());
+        // Two taps, or two TVs at the same moment, are one challenge. And a start that hung on its way does not take a later one back.
+        if (old && (old.n >= now || (!old.off && !old.result && old.n > now - 3000))) return old;
+        t.set(ref, { kind: 'challenge', ...next, at: now });
+        return next;
+      }),
+    );
+    return NextResponse.json({ ok: true, challenge: made, now });
   }
   if (body.act !== 'stop' && body.act !== 'end') return no('Bad request', 400);
 

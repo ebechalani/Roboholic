@@ -5,12 +5,15 @@
  * same moment. Here are the countdown, the clock and the place at the end, and
  * what a game needs to take part: `useVersus` and `useScore`.
  */
-import { useEffect, useMemo, useReducer, useState, useSyncExternalStore } from 'react';
-import { medal, phaseEnds, phaseOf, placeName, versusOf, type Challenge, type Level, type Phase } from '@/lib/christmas/challenge';
+import { useEffect, useLayoutEffect, useMemo, useReducer, useState, useSyncExternalStore } from 'react';
+import { LAST_WORD, medal, phaseEnds, phaseOf, placeName, versusOf, type Challenge, type Level, type Phase } from '@/lib/christmas/challenge';
 import { gameById, type GameId, type GameInfo } from '@/lib/christmas/games';
 import { Button, clock } from '../kit';
 import { sfx } from '../sound';
-import { lastScore, scoreNow, setScore, useOnAir, useRound } from './onair';
+import { lastScore, openRound, scoreNow, setScore, useOnAir, useRound } from './onair';
+
+/** Before every `useEffect` of the page, also those of the parts inside. (The server draws nothing of it.) */
+const useBeforePaint = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 // ── The time ─────────────────────────────────────────────────────
 
@@ -98,6 +101,11 @@ export interface Versus {
  */
 export function useVersus(game: GameId): Versus | null {
   const now = useChallenge();
+  const n = now && now.challenge.game === game && !now.challenge.off ? now.challenge.n : 0;
+  // Before the game says its first points: a game that is opened again in the same challenge counts from nothing, and the group keeps what it had.
+  useBeforePaint(() => {
+    if (n) openRound(n);
+  }, [n]);
   return useMemo(() => {
     if (!now || now.challenge.game !== game || now.challenge.off) return null;
     const { n, seed, level, starts, ends } = now.challenge;
@@ -151,15 +159,23 @@ function Countdown({ now }: { now: Running }) {
 function Finish({ now }: { now: Running }) {
   const { group } = useOnAir();
   const { challenge } = now;
-  // A finger that still plays must not close this.
-  const [calm, setCalm] = useState(false);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setCalm(true), 1500);
-    return () => window.clearTimeout(timer);
-  }, []);
   const place = challenge.result ? challenge.result.findIndex((p) => p.group === group?.id) + 1 : 0;
   const mine = place > 0 ? challenge.result![place - 1] : null;
   const known = challenge.result !== null;
+  // The way out comes with the place of the group, or when no TV has said who won.
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setLate(true), LAST_WORD + 8000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const offered = known || late;
+  // A finger that still plays must not close this.
+  const [calm, setCalm] = useState(false);
+  useEffect(() => {
+    if (!offered) return;
+    const timer = window.setTimeout(() => setCalm(true), 1500);
+    return () => window.clearTimeout(timer);
+  }, [offered]);
   useEffect(() => {
     if (!known) return;
     if (place > 0 && place <= 3) sfx.win();
@@ -194,9 +210,11 @@ function Finish({ now }: { now: Running }) {
           ) : (
             <p className="font-festive text-3xl font-bold sm:text-5xl">No points this time. The next one is yours!</p>
           )}
-          <Button look="plain" className={`mt-4 ${calm ? '' : 'pointer-events-none'}`} onClick={() => close(challenge.n)}>
-            Go on playing
-          </Button>
+          {offered && (
+            <Button look="plain" className={`mt-4 ${calm ? '' : 'pointer-events-none'}`} onClick={() => close(challenge.n)}>
+              Go on playing
+            </Button>
+          )}
         </>
       )}
     </div>
