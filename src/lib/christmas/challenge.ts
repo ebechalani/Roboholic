@@ -17,13 +17,13 @@ export interface VersusGame {
 
 /** The games that can be played as a challenge. Each of them counts points, and more is better. */
 export const VERSUS: readonly VersusGame[] = [
-  { game: 'race', seconds: 45, how: 'Tap on GO, stand still on STOP. Who is home first?' },
+  { game: 'race', seconds: 45, how: 'Tap fast on GO. Do not tap on STOP! Who is home first?' },
   { game: 'catcher', seconds: 60, how: 'Catch presents and stars. Keep away from the coal!' },
-  { game: 'quiz', seconds: 120, how: 'One question for everybody. Tap the right answer, and be quick!' },
-  { game: 'memory', seconds: 120, how: 'Find the pairs. Who has them all first?' },
-  { game: 'maze', seconds: 120, how: 'Find the presents, then bring Santa home. Be quick!' },
-  { game: 'patterns', seconds: 90, how: 'Which light comes next? Every right one counts.' },
-  { game: 'tower', seconds: 75, how: 'Stack the presents as high as you can.' },
+  { game: 'quiz', seconds: 160, how: 'Everybody gets the same question. Tap the right answer, and be quick!' },
+  { game: 'memory', seconds: 120, how: 'Turn two cards and find the pairs. Who has them all first?' },
+  { game: 'maze', seconds: 150, how: 'Find the presents, then bring Santa home. Be quick!' },
+  { game: 'patterns', seconds: 90, how: 'Which light is missing? 10 points for every right one. Do not guess!' },
+  { game: 'tower', seconds: 75, how: 'Tap to drop each present on the tower. The highest tower wins!' },
   { game: 'cannon', seconds: 90, how: 'Hit the coal with your snowballs. Mind the wind!' },
 ];
 

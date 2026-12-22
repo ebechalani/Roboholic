@@ -117,3 +117,15 @@ export function follow(m: Maze, from: number, to: number): number[] {
   }
   return steps;
 }
+
+/** In a challenge the coach says how hard it is: 0, 1 or 2. The little ones get the small maze, the big ones the big one. */
+export const VERSUS_MAZES: readonly MazeLevel[] = ['small', 'middle', 'big'];
+
+/**
+ * The points of a team in a challenge: 100 for every present. Home with all of
+ * them is 1000 more, and one more for every tenth of a second that was left
+ * (`msLeft`, in milliseconds): who is home earlier is in front.
+ */
+export function mazePoints(presents: number, home: boolean, msLeft = 0): number {
+  return presents * 100 + (home ? 1000 + Math.max(0, Math.round(msLeft / 100)) : 0);
+}

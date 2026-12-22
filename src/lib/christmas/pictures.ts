@@ -2,6 +2,7 @@
  * The Christmas pictures of Picture Bingo and Elf Memory, and the cards made
  * from them. Only emoji that Windows 10 and older tablets can draw.
  */
+import type { Level } from './challenge';
 import { shuffled, type Rng } from './rng';
 
 export interface Picture {
@@ -79,4 +80,29 @@ export function makeMemoryDeck(pairs: number, rng: Rng): MemoryCard[] {
       { key: `${picture.id}-2`, picture },
     ]),
   );
+}
+
+// ── A challenge: all teams of the TV play the same deck ──────────
+
+/** The pairs of a challenge, from easy to hard: the three sizes of the game itself. */
+export const VERSUS_PAIRS = [6, 8, 10] as const;
+
+/** The deck of a challenge. Every tablet makes it from the same seed, so the same card lies at the same place for every team. */
+export function makeVersusDeck(level: Level, rng: Rng): MemoryCard[] {
+  return makeMemoryDeck(VERSUS_PAIRS[level], rng);
+}
+
+/** What a pair is worth in a challenge, and what a team gets on top when it has them all. */
+export const PAIR_POINTS = 100;
+export const ALL_FOUND_POINTS = 1000;
+
+/**
+ * The points of a team in a challenge. A team with all pairs also gets a
+ * point for every tenth of a second that was left (`msLeft`) when it turned
+ * the last card, so the team that is through first is in front.
+ */
+export function memoryPoints(found: number, pairs: number, msLeft = 0): number {
+  const points = Math.max(0, Math.min(found, pairs)) * PAIR_POINTS;
+  if (pairs <= 0 || found < pairs) return points;
+  return points + ALL_FOUND_POINTS + Math.max(0, Math.round(msLeft / 100));
 }

@@ -3,12 +3,16 @@
 /** Santa's Maze (ages 4–12): collect the presents, then go home. Finger, mouse, buttons or arrow keys. */
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Footprints } from 'lucide-react';
-import { MAZE_LEVELS, follow, makeMaze, neighbour, route, type Dir, type Maze, type MazeLevel } from '@/lib/christmas/maze';
+import { MAZE_LEVELS, VERSUS_MAZES, follow, makeMaze, mazePoints, neighbour, route, type Dir, type Maze, type MazeLevel } from '@/lib/christmas/maze';
+import { seededRng, type Rng } from '@/lib/christmas/rng';
 import { Button, Choice, Confetti, clock, useRest, useStill } from './kit';
 import { sfx } from './sound';
 import { useAward, useStatus } from './tv/onair';
+import { useScore, useVersus } from './tv/versus';
 
 const S = 60; // side of a square
+/** In a challenge "Help me" has a rest after every use: the footprints are for a team that is lost, not the way to win. */
+const HELP_REST = 10000;
 
 interface Walk {
   maze: Maze;
@@ -18,8 +22,8 @@ interface Walk {
   done: boolean;
 }
 
-const newWalk = (level: MazeLevel): Walk => {
-  const maze = makeMaze(level, Math.random);
+const newWalk = (level: MazeLevel, rng: Rng = Math.random): Walk => {
+  const maze = makeMaze(level, rng);
   return { maze, here: maze.start, got: [], steps: 0, done: false };
 };
 
@@ -43,11 +47,17 @@ const ARROWS: readonly { dir: Dir; name: string; Icon: typeof ArrowUp }[] = [
 ];
 
 export default function SantaMaze() {
-  const [level, setLevel] = useState<MazeLevel>('small');
-  const [walk, setWalk] = useState<Walk>(() => newWalk('small'));
+  /** All groups of the TV walk through the same maze with the same presents, from GO until the time is up. */
+  const versus = useVersus('maze');
+  const [level, setLevel] = useState<MazeLevel>(versus ? VERSUS_MAZES[versus.level] : 'small');
+  const [walk, setWalk] = useState<Walk>(() => newWalk(level, versus ? seededRng(versus.seed) : Math.random));
   const [seconds, setSeconds] = useState(0);
   const [help, setHelp] = useState<number[]>([]);
   const [parties, setParties] = useState(0);
+  /** In a challenge: the milliseconds that were left when Santa came home. */
+  const [left, setLeft] = useState(0);
+  /** How often the footprints were shown. */
+  const [helps, setHelps] = useState(0);
   const svg = useRef<SVGSVGElement>(null);
   useStill(svg);
   /** The fingers on the maze: where each of them came down, and how far away from there it has been. Santa follows one of them. */
@@ -64,28 +74,39 @@ export default function SantaMaze() {
     setHelp([]);
   }, []);
 
-  const go = useCallback((squares: readonly number[]) => {
-    let w = latest.current;
-    if (w.done || squares.length === 0) return;
-    for (const here of squares) {
-      const gift = w.maze.gifts.includes(here) && !w.got.includes(here);
-      const got = gift ? [...w.got, here] : w.got;
-      const done = here === w.maze.home && got.length === w.maze.gifts.length;
-      w = { ...w, here, got, steps: w.steps + 1, done };
-      if (done) {
-        sfx.win();
-        setParties((p) => p + 1);
-        break;
+  const go = useCallback(
+    (squares: readonly number[]) => {
+      let w = latest.current;
+      if (w.done || squares.length === 0) return;
+      // In a challenge Santa walks from GO until the time is up, and not a step before or after.
+      if (versus && (versus.phase !== 'go' || Date.now() >= versus.ends)) return;
+      for (const here of squares) {
+        const gift = w.maze.gifts.includes(here) && !w.got.includes(here);
+        const got = gift ? [...w.got, here] : w.got;
+        const done = here === w.maze.home && got.length === w.maze.gifts.length;
+        w = { ...w, here, got, steps: w.steps + 1, done };
+        if (done) {
+          sfx.win();
+          setParties((p) => p + 1);
+          if (versus) {
+            // What is left of the time counts as points, once: who is home earlier is in front.
+            const ms = versus.ends - Date.now();
+            setLeft(ms);
+            setSeconds(Math.max(0, Math.round(versus.seconds - ms / 1000)));
+          }
+          break;
+        }
+        if (gift) sfx.star();
+        else if (here === w.maze.home) sfx.oops();
       }
-      if (gift) sfx.star();
-      else if (here === w.maze.home) sfx.oops();
-    }
-    latest.current = w;
-    setWalk(w);
-    // The dots stay as long as Santa walks on them.
-    const { here } = w;
-    setHelp((way) => (way.includes(here) ? way.slice(way.indexOf(here) + 1) : []));
-  }, []);
+      latest.current = w;
+      setWalk(w);
+      // The dots stay as long as Santa walks on them.
+      const { here } = w;
+      setHelp((way) => (way.includes(here) ? way.slice(way.indexOf(here) + 1) : []));
+    },
+    [versus],
+  );
 
   const step = useCallback(
     (dir: Dir) => {
@@ -106,7 +127,8 @@ export default function SantaMaze() {
     return () => window.removeEventListener('keydown', down);
   }, [step]);
 
-  const walking = walk.steps > 0 && !walk.done;
+  // The clock of a challenge runs from GO, not from the first step.
+  const walking = !versus && walk.steps > 0 && !walk.done;
   useEffect(() => {
     if (!walking) return;
     const timer = window.setInterval(() => setSeconds((s) => s + 1), 1000);
@@ -116,8 +138,11 @@ export default function SantaMaze() {
   const { maze, here, got, done } = walk;
   useStatus(done ? `Home in ${clock(seconds)}` : got.length < maze.gifts.length ? `${got.length} of ${maze.gifts.length} presents` : 'On the way home', got.length + (done ? 1 : 0), maze.gifts.length + 1);
   useAward('maze', done, Object.keys(MAZE_LEVELS).indexOf(level) + 1, `finished the ${MAZE_LEVELS[level].label.toLowerCase()} maze in ${clock(seconds)}`);
+  const points = mazePoints(got.length, done, left);
+  useScore(versus, points, done);
   // The arrow that brought Santa home is where "Next maze" appears.
   const { resting } = useRest(done ? 'home' : 'walking', 1500);
+  const helpRests = !useRest(`${helps}`, HELP_REST).calm && versus !== null;
   /** Column and row under a finger. */
   const at = (e: ReactPointerEvent): [number, number] => {
     const box = svg.current!.getBoundingClientRect();
@@ -135,9 +160,11 @@ export default function SantaMaze() {
 
   /** Show the first steps to the nearest present, or home. */
   const showWay = () => {
+    if (helpRests) return;
     const goals = missing > 0 ? maze.gifts.filter((g) => !got.includes(g)) : [maze.home];
     const ways = goals.map((g) => route(maze, here, g)).sort((a, b) => a.length - b.length);
     setHelp(ways[0].slice(1, 6));
+    setHelps((n) => n + 1);
     sfx.tap();
   };
 
@@ -146,7 +173,9 @@ export default function SantaMaze() {
       <Confetti burst={parties} />
       <p aria-live="polite" className="min-h-[2rem] text-center font-festive text-xl font-semibold">
         {done
-          ? `Home! ${walk.steps} steps in ${clock(seconds)}`
+          ? versus
+            ? `Home in ${clock(seconds)}! ${points} points`
+            : `Home! ${walk.steps} steps in ${clock(seconds)}`
           : missing > 0
             ? `${missing} ${missing === 1 ? 'present is' : 'presents are'} still in the maze`
             : 'All presents found. Now go home!'}
@@ -204,7 +233,9 @@ export default function SantaMaze() {
         </svg>
       </div>
       <div className={`flex flex-wrap items-center justify-center gap-2 ${done ? resting : ''}`}>
-        {done ? (
+        {done && versus ? (
+          <p className="flex min-h-[48px] items-center text-center font-festive text-xl font-semibold">Well done! Wait for the others.</p>
+        ) : done ? (
           <Button size="big" onClick={() => start(level)}>
             Next maze
           </Button>
@@ -215,21 +246,26 @@ export default function SantaMaze() {
                 <Icon size={24} aria-hidden="true" />
               </Button>
             ))}
-            <Button look="plain" onClick={showWay}>
+            {/* Not `disabled`: on some browsers the arrow keys are dead as long as a disabled button has the focus. */}
+            <Button look="plain" aria-disabled={helpRests || undefined} className={helpRests ? 'cursor-not-allowed opacity-40' : ''} onClick={showWay}>
               <Footprints size={20} aria-hidden="true" /> Help me
             </Button>
-            <Button look="plain" onClick={() => start(level)}>
-              Another maze
-            </Button>
+            {!versus && (
+              <Button look="plain" onClick={() => start(level)}>
+                Another maze
+              </Button>
+            )}
           </>
         )}
       </div>
-      <Choice
-        label="How big"
-        value={level}
-        options={(Object.keys(MAZE_LEVELS) as MazeLevel[]).map((l) => ({ value: l, label: MAZE_LEVELS[l].label, note: MAZE_LEVELS[l].ages }))}
-        onChange={start}
-      />
+      {!versus && (
+        <Choice
+          label="How big"
+          value={level}
+          options={(Object.keys(MAZE_LEVELS) as MazeLevel[]).map((l) => ({ value: l, label: MAZE_LEVELS[l].label, note: MAZE_LEVELS[l].ages }))}
+          onChange={start}
+        />
+      )}
     </div>
   );
 }

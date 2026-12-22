@@ -13,6 +13,13 @@ export const TOWER_LEVELS: Record<TowerLevel, { label: string; ages: string; wid
   quick: { label: 'Quick', ages: 'Ages 8 and up', width: 160, speed: 185, faster: 8, top: 430, near: 6 },
 };
 
+/**
+ * In a challenge the coach chooses easy, medium or hard for all teams. The
+ * calm tower is for the small and the middle children (it gets faster with
+ * every present anyway), the quick one for the big ones.
+ */
+export const VERSUS_TOWER: readonly [TowerLevel, TowerLevel, TowerLevel] = ['calm', 'calm', 'quick'];
+
 export interface Box {
   /** Left edge. */
   x: number;
@@ -35,6 +42,13 @@ export function newTower(level: TowerLevel): TowerState {
 
 /** How high the tower is, not counting the first present on the ground. */
 export const towerHeight = (s: TowerState) => s.boxes.length - 1;
+
+/**
+ * The points of a team in a challenge: ten for every present of its highest
+ * tower so far. The tower that is growing counts at once, and a new start
+ * takes nothing away, so the points never go down.
+ */
+export const towerPoints = (best: number, s: TowerState) => 10 * Math.max(best, towerHeight(s));
 
 /** How fast the next present slides. */
 export function towerSpeed(level: TowerLevel, s: TowerState): number {

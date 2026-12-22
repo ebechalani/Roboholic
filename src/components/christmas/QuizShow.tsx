@@ -3,21 +3,30 @@
 /**
  * Christmas Quiz Show (all ages). With teams, everybody answers every
  * question by holding up a card; the coach shows the answer and taps the
- * teams that had it. Alone, you just tap your answer.
+ * teams that had it. Alone, you just tap your answer. In a challenge of the
+ * live TV there is no host: see QuizVersus.
  */
 import { useState } from 'react';
 import { Check, Eye, Timer } from 'lucide-react';
 import { QUIZ_LENGTH, QUIZ_LEVELS, drawQuiz, type AskedQuestion, type QuizLevel } from '@/lib/christmas/quiz';
 import { Button, Choice, Confetti, Paper, useCountdown } from './kit';
+import QuizVersus from './QuizVersus';
 import { sfx } from './sound';
 import { ScoreBoard, TEAMS, winnerText } from './teams';
 import { GOALS, steps } from '@/lib/christmas/tv';
 import { useAward, useStatus } from './tv/onair';
+import { useVersus } from './tv/versus';
 
 const POINTS = 10;
 const LETTERS = ['A', 'B', 'C', 'D'];
 
 export default function QuizShow() {
+  // All groups of the TV play against each other: then every tablet is one team, and the clock asks the questions.
+  const versus = useVersus('quiz');
+  return versus ? <QuizVersus versus={versus} /> : <HostedQuiz />;
+}
+
+function HostedQuiz() {
   const [level, setLevel] = useState<QuizLevel>('little');
   const [teams, setTeams] = useState(3);
   const [length, setLength] = useState<number>(QUIZ_LENGTH);

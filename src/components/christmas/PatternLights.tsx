@@ -5,12 +5,13 @@
  * every colour has its own shape. Ten right answers light up the tree. The
  * sizes follow the height of the window: a small child does not scroll.
  */
-import { useState } from 'react';
-import { ROUNDS, makeRound, type BulbId } from '@/lib/christmas/patterns';
+import { useEffect, useState } from 'react';
+import { ROUNDS, VERSUS_TRIES, VERSUS_WAIT, makeRound, versusPoints, versusRound, type BulbId } from '@/lib/christmas/patterns';
 import { Button, COLOURS, Confetti } from './kit';
 import { sfx } from './sound';
 import { GOALS } from '@/lib/christmas/tv';
 import { useStatus, useSteps } from './tv/onair';
+import { useScore, useVersus } from './tv/versus';
 
 const NAMES: Record<BulbId, string> = {
   red: 'red circle',
@@ -97,24 +98,69 @@ function ProgressTree({ done }: { done: number }) {
 }
 
 export default function PatternLights() {
+  /** All groups of the TV play against each other: the same puzzles for everybody, one after the other until the time is up. */
+  const versus = useVersus('patterns');
+  const stage = versus?.phase;
+  const seed = versus?.seed ?? 0;
+  const level = versus?.level ?? 0;
   const [n, setN] = useState(0);
-  const [round, setRound] = useState(() => makeRound(0, Math.random));
+  const [round, setRound] = useState(() => (versus ? versusRound(0, versus.level, versus.seed) : makeRound(0, Math.random)));
   const [wrong, setWrong] = useState<readonly BulbId[]>([]);
   const [solved, setSolved] = useState(false);
   const [parties, setParties] = useState(0);
-  const finished = n >= ROUNDS;
-  useStatus(finished ? 'The whole tree is shining!' : `${n} of ${ROUNDS} lights`, n, ROUNDS);
-  useSteps('patterns', n, GOALS.patterns, finished ? 'lit up the whole tree' : `lit up ${n} lights`);
+  /** In a challenge: which puzzle it is, the points so far, and the wait after a wrong answer. */
+  const [turn, setTurn] = useState(0);
+  const [points, setPoints] = useState(0);
+  const [held, setHeld] = useState(false);
+  /** Two wrong answers in a challenge: the puzzle is over, and the right light is shown. */
+  const skipped = versus !== null && wrong.length >= VERSUS_TRIES;
+  // The tree has ten lights. In a challenge the puzzles go on after that.
+  const lit = Math.min(n, ROUNDS);
+  const full = n >= ROUNDS;
+  const finished = full && !versus;
+  useStatus(full ? 'The whole tree is shining!' : `${lit} of ${ROUNDS} lights`, lit, ROUNDS);
+  useSteps('patterns', lit, GOALS.patterns, full ? 'lit up the whole tree' : `lit up ${lit} lights`);
+  useScore(versus, points);
+
+  // In a challenge the next puzzle comes by itself. When the time is up, nothing moves any more.
+  useEffect(() => {
+    if (stage !== 'go' || !(solved || skipped || held)) return;
+    const timer = window.setTimeout(
+      () => {
+        setHeld(false);
+        if (!solved && !skipped) return;
+        setTurn(turn + 1);
+        setRound(versusRound(turn + 1, level, seed));
+        setSolved(false);
+        setWrong([]);
+        if (!solved) return;
+        setN(n + 1);
+        if (n + 1 === ROUNDS) {
+          setParties((p) => p + 1);
+          sfx.win();
+        }
+      },
+      solved ? VERSUS_WAIT.right : skipped ? VERSUS_WAIT.skip : VERSUS_WAIT.wrong,
+    );
+    return () => window.clearTimeout(timer);
+  }, [stage, solved, skipped, held, turn, n, level, seed]);
 
   const choose = (id: BulbId) => {
     if (solved || finished) return;
+    // In a challenge only the time between GO and the end counts, and a wrong answer costs a moment.
+    if (versus && (stage !== 'go' || Date.now() >= versus.ends || held || skipped)) return;
     if (id !== round.bulbs[round.missing]) {
       setWrong([...wrong, id]);
       sfx.oops();
+      if (versus) setHeld(wrong.length + 1 < VERSUS_TRIES);
       return;
     }
     setSolved(true);
     sfx.star();
+    if (versus) {
+      setPoints(points + versusPoints(wrong.length));
+      return;
+    }
     // A moment to look at the finished string before the next one comes.
     window.setTimeout(() => {
       const next = n + 1;
@@ -137,23 +183,42 @@ export default function PatternLights() {
   };
 
   const width = round.bulbs.length * 84;
+  /** The whole string can be seen. */
+  const shown = solved || skipped;
+  /** In a challenge: no answer counts right now. */
+  const shut = versus !== null && (stage !== 'go' || held || skipped);
+  const tree = <ProgressTree done={Math.min(ROUNDS, n + (solved ? 1 : 0))} />;
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-4 gap-[clamp(0.75rem,2.5vh,1.5rem)]">
       <Confetti burst={parties} />
-      <ProgressTree done={n + (solved ? 1 : 0)} />
+      {versus ? (
+        <div className="relative">
+          {tree}
+          {/* Next to the tree, so that the page does not get higher. */}
+          <p className="absolute left-full top-0 ml-3 flex h-full flex-col justify-center whitespace-nowrap text-center font-festive font-bold leading-none">
+            <span className="text-4xl tabular-nums text-xmas-gold">{points}</span>{' '}
+            <span className="mt-1 text-lg">points</span>
+          </p>
+        </div>
+      ) : (
+        tree
+      )}
       {finished ? (
         <div className="flex flex-col items-center gap-4 text-center">
           <p className="font-festive text-3xl font-bold">The whole tree is shining!</p>
           <Button onClick={again}>Play again</Button>
         </div>
+      ) : stage === 'soon' ? (
+        // Nobody sees the first puzzle before GO.
+        <p className="font-festive text-2xl font-semibold">Get ready!</p>
       ) : (
         <>
           <svg
-            key={`${n}-${wrong.length}`}
+            key={`${turn}-${n}-${wrong.length}`}
             viewBox={`0 0 ${width} 130`}
             className={`max-h-[26vh] w-full max-w-3xl ${wrong.length > 0 && !solved ? 'xmas-wobble' : ''}`}
             role="img"
-            aria-label={`Lights: ${round.bulbs.map((b, i) => (i === round.missing && !solved ? 'missing' : NAMES[b])).join(', ')}`}
+            aria-label={`Lights: ${round.bulbs.map((b, i) => (i === round.missing && !shown ? 'missing' : NAMES[b])).join(', ')}`}
           >
             <path
               d={`M0 26 ${round.bulbs.map((_, i) => `Q${i * 84 + 42} 44 ${(i + 1) * 84} 26`).join(' ')}`}
@@ -163,11 +228,13 @@ export default function PatternLights() {
             />
             {round.bulbs.map((b, i) => (
               <g key={i} transform={`translate(${i * 84 + 42} 78)`}>
-                <Bulb id={i === round.missing && !solved ? null : b} />
+                <Bulb id={i === round.missing && !shown ? null : b} />
               </g>
             ))}
           </svg>
-          <p className="font-festive text-2xl font-semibold">{solved ? 'Yes! It fits.' : 'Which light is missing?'}</p>
+          <p className="font-festive text-2xl font-semibold">
+            {solved ? `Yes! It fits.${versus ? ` +${versusPoints(wrong.length)}` : ''}` : skipped ? 'It was this one.' : held ? 'Not this one. Look again!' : 'Which light is missing?'}
+          </p>
           <div className="flex gap-4 sm:gap-8">
             {round.choices.map((c) => {
               const no = wrong.includes(c);
@@ -176,10 +243,10 @@ export default function PatternLights() {
                   key={c}
                   type="button"
                   onClick={() => choose(c)}
-                  disabled={no || solved}
+                  disabled={no || solved || shut}
                   aria-label={NAMES[c]}
                   className="rounded-3xl bg-white/10 p-2 ring-1 ring-inset ring-white/25 transition-opacity hover:bg-white/20 focus:outline-none focus-visible:ring-4 focus-visible:ring-white disabled:hover:bg-white/10"
-                  style={{ opacity: no ? 0.25 : 1 }}
+                  style={{ opacity: no ? 0.25 : held ? 0.5 : 1 }}
                 >
                   <svg viewBox="-45 -50 90 100" className="block h-20 w-20 h-[clamp(4.25rem,min(18vh,23vw),8rem)] w-[clamp(4.25rem,min(18vh,23vw),8rem)]" aria-hidden="true">
                     <Bulb id={c} dark={no} />

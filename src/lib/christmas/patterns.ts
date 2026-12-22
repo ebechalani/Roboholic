@@ -3,7 +3,8 @@
  * out. For children who cannot read yet, so every colour also has a shape:
  * the game works for a colour-blind child too.
  */
-import { pick, randomInt, shuffled, type Rng } from './rng';
+import type { Level } from './challenge';
+import { pick, randomInt, seededRng, shuffled, type Rng } from './rng';
 
 export type BulbId = 'red' | 'gold' | 'green' | 'blue' | 'purple';
 
@@ -58,3 +59,44 @@ export function makeRound(n: number, rng: Rng): Round {
   ].slice(0, 2);
   return { bulbs, missing, choices: shuffled(rng, [right, ...wrong]) };
 }
+
+// ── A challenge: all groups get the same puzzles ─────────────────
+
+/**
+ * In a challenge the puzzles do not stop after ten. A level walks up the rounds
+ * above from `from`; at the top it goes back to `back` and up again. The small
+ * ones begin like the game itself, the big ones only get a gap in the middle.
+ */
+const VERSUS_LEVELS: readonly { from: number; back: number }[] = [
+  { from: 0, back: 3 },
+  { from: 3, back: 6 },
+  { from: 8, back: 8 },
+];
+
+/** Which round of the game the puzzle `i` (0, 1, 2 and so on) of a challenge is like. */
+export function versusStep(i: number, level: Level): number {
+  const { from, back } = VERSUS_LEVELS[level];
+  const first = SHAPES.length - from;
+  return i < first ? from + i : back + ((i - first) % (SHAPES.length - back));
+}
+
+/**
+ * Puzzle `i` of a challenge. Every puzzle has its own luck from the seed of
+ * the challenge: all tablets get the same one, also a tablet that comes late.
+ */
+export function versusRound(i: number, level: Level, seed: number): Round {
+  return makeRound(versusStep(i, level), seededRng(seed ^ Math.imul(i + 1, 0x9e3779b1)));
+}
+
+/** So many wrong answers, and the puzzle is over. */
+export const VERSUS_TRIES = 2;
+
+/** The points for a puzzle that was solved after so many wrong answers. Guessing must not pay. */
+export const versusPoints = (wrong: number): number => (wrong <= 0 ? 10 : wrong < VERSUS_TRIES ? 5 : 0);
+
+/**
+ * Milliseconds that a challenge waits: after a right answer (a look at the
+ * whole string), after a wrong one (look again: fast fingers must not win) and
+ * after the second wrong one (the right light is shown).
+ */
+export const VERSUS_WAIT = { right: 1000, wrong: 2500, skip: 4500 } as const;
