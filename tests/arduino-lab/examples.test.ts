@@ -26,6 +26,7 @@ import {
 import type { BuiltCircuit, Circuit, Part, PartValues } from '@/lib/arduino-lab/circuit/types';
 import { UNO_SIZE, headerPin } from '@/lib/arduino-lab/circuit/uno';
 import {
+  CHRISTMAS_EXAMPLES,
   EXAMPLES,
   EXAMPLE_GROUPS,
   FIRST_STEPS_EXAMPLES,
@@ -37,6 +38,8 @@ import {
   type LabExample,
 } from '@/lib/arduino-lab/examples';
 import {
+  CHRISTMAS_SKETCHES,
+  CHRISTMAS_SKETCH_IDS,
   FIRST_STEPS_SKETCHES,
   FIRST_STEPS_SKETCH_IDS,
   ZERO1_SKETCHES,
@@ -266,12 +269,13 @@ const F = FIRST_STEPS_PARTS;
 // ---------------------------------------------------------------------------
 
 describe('examples: the menu', () => {
-  it('lists the First steps first, then the 21 ZERO1 lessons, with unique ids', () => {
-    expect(EXAMPLES).toHaveLength(29);
+  it('lists the First steps first, then the 21 ZERO1 lessons, then Christmas, with unique ids', () => {
+    expect(EXAMPLES).toHaveLength(30);
     expect(EXAMPLES.slice(0, 8)).toEqual(FIRST_STEPS_EXAMPLES);
-    expect(EXAMPLES.slice(8)).toEqual(ZERO1_EXAMPLES);
+    expect(EXAMPLES.slice(8, 29)).toEqual(ZERO1_EXAMPLES);
+    expect(EXAMPLES.slice(29)).toEqual(CHRISTMAS_EXAMPLES);
     expect(new Set(EXAMPLES.map((e) => e.id)).size).toBe(EXAMPLES.length);
-    expect(EXAMPLE_GROUPS).toEqual(['First steps', 'Outputs', 'Inputs', 'Display', 'Projects']);
+    expect(EXAMPLE_GROUPS).toEqual(['First steps', 'Outputs', 'Inputs', 'Display', 'Projects', 'Christmas']);
     expect(FIRST_STEPS_GROUP).toBe('First steps');
     expect([...ZERO1_GROUPS]).toEqual(['Outputs', 'Inputs', 'Display', 'Projects']);
   });
@@ -321,7 +325,10 @@ describe('examples: the menu', () => {
     const firstSteps = inoFiles('first-steps');
     expect(Object.keys(firstSteps).sort()).toEqual([...FIRST_STEPS_SKETCH_IDS]);
     for (const id of FIRST_STEPS_SKETCH_IDS) expect(FIRST_STEPS_SKETCHES[id], id).toBe(firstSteps[id]);
-    for (const e of EXAMPLES) expect(e.code).toBe({ ...zero1, ...firstSteps }[e.id]);
+    const christmas = inoFiles('christmas');
+    expect(Object.keys(christmas).sort()).toEqual([...CHRISTMAS_SKETCH_IDS]);
+    for (const id of CHRISTMAS_SKETCH_IDS) expect(CHRISTMAS_SKETCHES[id], id).toBe(christmas[id]);
+    for (const e of EXAMPLES) expect(e.code).toBe({ ...zero1, ...firstSteps, ...christmas }[e.id]);
   });
 
   it('finds an example by id', () => {
@@ -1046,5 +1053,31 @@ describe('examples: ZERO1 projects', () => {
     const moved = await runExample('34_i2c_scanner', { stopAfterMs: 3000, circuit: zero1With(Z.LCD, { address: '0x3F' }) });
     expect(moved.lines).toContain('I2C device found at address 0x3F');
     expect(moved.lines).not.toContain('I2C device found at address 0x27');
+  });
+});
+
+describe('examples: Christmas', () => {
+  it('musical-tree plays the whole chorus while the lights swap places', async () => {
+    // Virtual time counts a tone's length and the delay after it one by one, so
+    // this looks at the order of what happens, not at the moment it happens.
+    const run = await runExample('musical-tree', { stopAfterMs: 45000 });
+    const lit = new Map<number, 0 | 1>();
+    const notes: number[] = [];
+    const lights: string[] = [];
+    let after = '';
+    for (const e of run.events) {
+      if (e.type === 'digitalWrite' && e.pin >= 8 && e.pin <= 12) lit.set(e.pin, e.level);
+      const now = [8, 9, 10, 11, 12].map((pin) => lit.get(pin) ?? 0).join('');
+      if (e.type === 'tone' && e.pin === 4 && e.freq !== null) {
+        notes.push(e.freq);
+        lights.push(now);
+      } else if (notes.length === 51 && now === '11111') after = now;
+    }
+    const [C, D, E, F, G] = [262, 294, 330, 349, 392];
+    expect(notes.slice(0, 11)).toEqual([E, E, E, E, E, E, E, G, C, D, E]);
+    expect(notes.slice(46, 51)).toEqual([G, G, F, D, C]);
+    lights.slice(0, 51).forEach((l, i) => expect(l).toBe(i % 2 === 0 ? '10101' : '01010'));
+    // All five shine after the last note.
+    expect(after).toBe('11111');
   });
 });

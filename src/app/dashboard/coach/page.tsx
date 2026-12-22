@@ -11,6 +11,7 @@ import { getCoachClasses, getClassStudents } from '@/lib/classes';
 import { ACADEMY_DRIVE_FOLDER } from '@/lib/drive';
 import { dayNumberForDate, planDays, todayStr } from '@/lib/camp';
 import { ALL_LESSONS } from '@/lib/curricula';
+import { isChristmasSeason } from '@/lib/christmas/games';
 import type { ClassDoc } from '@/types';
 
 type Row = ClassDoc & { studentCount: number };
@@ -154,6 +155,10 @@ function CoachDashboard() {
     { icon: '🏫', title: 'My Classes', text: 'Students, logins and the day-by-day plan', href: '/dashboard/coach/classes', color: '#2563EB', bg: '#EFF6FF' },
     { icon: '📚', title: 'Curriculum', text: 'Browse every program and lesson', href: '/curriculum', color: '#7C3AED', bg: '#F5F3FF' },
     { icon: '🔌', title: 'Arduino Lab', text: 'Virtual Arduino: wire parts, write code, run it, upload it', href: '/lab/arduino', color: '#00878F', bg: '#ECFEFF' },
+    // Only in the season: 1 December to 10 January.
+    ...(isChristmasSeason(new Date())
+      ? [{ icon: '🎄', title: 'Christmas Camp', text: 'The plan for each age, cards to print, and the games', href: '/christmas/coach', color: '#B91F3C', bg: '#FFF1F3' }]
+      : []),
   ];
 
   return (

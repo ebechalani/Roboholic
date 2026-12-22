@@ -67,6 +67,41 @@ body {
   @page { margin: 12mm; }
 }
 
+/* Christmas camp (/christmas): snow, confetti and lights. Nothing flashes
+   faster than once in two seconds, and everything rests when the visitor
+   asked the computer for less movement. */
+@keyframes xmas-fall {
+  from { transform: translate3d(0, 0, 0); }
+  to   { transform: translate3d(24px, 105vh, 0); }
+}
+@keyframes xmas-confetti {
+  from { transform: translate3d(0, 0, 0) rotate(0deg); opacity: 1; }
+  80%  { opacity: 1; }
+  to   { transform: translate3d(var(--sway), 108vh, 0) rotate(var(--turn)); opacity: 0; }
+}
+@keyframes xmas-glow {
+  0%, 100% { opacity: 0.12; }
+  50%      { opacity: 0.5; }
+}
+@keyframes xmas-wobble {
+  0%, 100% { transform: translateX(0); }
+  25%      { transform: translateX(-7px); }
+  75%      { transform: translateX(7px); }
+}
+.xmas-flake { animation: xmas-fall linear infinite; }
+.xmas-confetti { animation: xmas-confetti linear forwards; }
+.xmas-glow { animation: xmas-glow 3.6s ease-in-out infinite; }
+.xmas-wobble { animation: xmas-wobble 0.22s ease-in-out 2; }
+@media (prefers-reduced-motion: reduce) {
+  .xmas-flake, .xmas-confetti, .xmas-glow, .xmas-wobble { animation: none; }
+}
+/* The height of the window, for boards that have to fit in it. svh leaves out
+   the browser's own bars; tablets from before 2022 do not know it. */
+:root { --screen: 100vh; }
+@supports (height: 100svh) {
+  :root { --screen: 100svh; }
+}
+
 /* Student mode colorful overrides */
 .student-mode h1, .student-mode h2 {
   font-size: 1.5em;

@@ -25,6 +25,19 @@ const config: Config = {
           indigo:  "#4F46E5",
           slate:   "#475569",
         },
+        // The Christmas camp pages (/christmas).
+        xmas: {
+          night: "#0B1B3A",
+          dusk:  "#1B3B73",
+          pine:  "#15603A",
+          berry: "#B91F3C",
+          gold:  "#F4B41A",
+          cream: "#FFF8EC",
+          ink:   "#14213D",
+        },
+      },
+      fontFamily: {
+        festive: ["var(--font-festive)", "Inter", "system-ui", "sans-serif"],
       },
       animation: {
         "spin-slow":    "spin 10s linear infinite",

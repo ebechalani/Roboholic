@@ -4,7 +4,7 @@
  *
  * Next.js cannot import `.ino` files, so the sketches live here twice: as the
  * real `.ino` files a teacher can open in the Arduino IDE (`zero1/`,
- * `first-steps/`), and as the generated module the app reads. Run this after
+ * `first-steps/`, `christmas/`), and as the generated module the app reads. Run this after
  * touching any of them:
  *
  *     node src/lib/arduino-lab/examples/generate-sketches.mjs
@@ -30,6 +30,12 @@ const GROUPS = [
     name: 'FIRST_STEPS',
     type: 'FirstStepsSketchId',
     doc: 'The "First steps" sketches on small circuits of their own (`examples/first-steps/*.ino`).',
+  },
+  {
+    dir: 'christmas',
+    name: 'CHRISTMAS',
+    type: 'ChristmasSketchId',
+    doc: 'The Christmas camp project (`examples/christmas/*.ino`).',
   },
 ];
 

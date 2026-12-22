@@ -9,6 +9,7 @@ import { useAuth } from '@/lib/auth/AuthProvider';
 import { STUDENT_DASHBOARD, BADGES } from '@/lib/data';
 import { getClass } from '@/lib/classes';
 import { ALL_LESSONS } from '@/lib/curricula';
+import { isChristmasSeason } from '@/lib/christmas/games';
 import type { LessonDetail } from '@/types';
 
 /** Lessons the coach assigned to this student's class. */
@@ -118,6 +119,22 @@ function StudentDashboard() {
 
           {/* Lessons assigned by the coach */}
           {profile?.classId && <AssignedLessons classId={profile.classId} />}
+
+          {/* The Christmas games, only in the season: 1 December to 10 January */}
+          {isChristmasSeason(new Date()) && (
+            <Link href="/christmas"
+              className="flex items-center gap-4 rounded-3xl p-5 shadow-sm border-2 border-red-100 bg-white card-hover hover:border-red-300 transition-all">
+              <div className="w-14 h-14 rounded-2xl flex items-center justify-center text-2xl shrink-0"
+                style={{ background: 'linear-gradient(135deg, #15603A, #B91F3C)' }}>🎄</div>
+              <div className="flex-1 min-w-0">
+                <div className="font-black text-gray-900 text-lg">Christmas games</div>
+                <div className="text-sm text-gray-500">Code the reindeer, catch the presents, play Jingle Bells: ten games for the holidays.</div>
+              </div>
+              <span className="inline-flex items-center gap-1 text-red-700 text-sm font-bold shrink-0">
+                Play <ArrowRight size={14} />
+              </span>
+            </Link>
+          )}
 
           {/* The Arduino Lab: build a circuit, write the code, watch it run */}
           <Link href="/lab/arduino"
