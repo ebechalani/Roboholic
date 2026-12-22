@@ -158,10 +158,24 @@ export const EMPTY_SEAT: Seat = { seat: '', best: {}, extra: 0, game: null, line
 
 /** A picture that goes through the database may not be bigger (as text). Most have 3,000 letters. */
 export const MOST_PIC = 60_000;
+const HOUR = 3_600_000;
 /** How long a board lives: one camp day. */
 export const BOARD_HOURS = 14;
-/** Every day starts with a new board: one that somebody tried the evening before must not come back and end in the middle of the morning. */
-export const isToday = (closes: number) => new Date(closes - BOARD_HOURS * 3_600_000).toDateString() === new Date().toDateString();
+/**
+ * The day in Lebanon. Many tablets and laptops believe that they are in
+ * California, and there midnight comes at ten in the morning. (In summer this
+ * day begins at one o'clock at night, and nobody is there to see it.)
+ */
+const dayOf = (time: number) => Math.floor((time + 2 * HOUR) / (24 * HOUR));
+/**
+ * Whether a board still counts. Every day starts with a new one: one that
+ * somebody tried the evening before must not come back and end in the middle
+ * of the morning. `skew`: the clock of the server minus our own, which can be wrong.
+ */
+export function isOpen({ closes, skew }: { closes: number; skew: number }): boolean {
+  const now = Date.now() + skew;
+  return closes > now && dayOf(closes - BOARD_HOURS * HOUR) === dayOf(now);
+}
 
 const whole = (v: unknown, most: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(most, Math.round(v))) : 0);
 /** One short line, without anything that is not a letter, a sign or a picture. */
@@ -243,7 +257,7 @@ export const ONE_BOARD = 0.75;
 export const FOR_PICTURES = 0.6;
 export const STOP_PICTURES = 0.8;
 /** From here on no TV calls a tablet any more: what is left belongs to the stars and to groups that come in. */
-export const STOP_CALLS = 0.92;
+export const STOP_CALLS = 0.88;
 const CAMP_DAY = 5 * 3_600_000;
 /** A TV that reaches no tablet directly calls again after a few seconds, then minutes, and then so often. */
 export const CALL_AGAIN = 20 * 60_000;

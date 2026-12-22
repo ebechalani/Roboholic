@@ -133,7 +133,7 @@ const over = (board: string, what: Cost, part = 1) => bill(EVERYBODY)[what] >= B
 const spent = (board: string) => over(board, 'writes') || over(board, 'reads');
 /** For a person who reads it: what still works. */
 const usedUp = () =>
-  no(spent(EVERYBODY) ? 'The live TV is used up for today. All the games go on without it.' : 'This number is used up for today. On the TV: Finish, then Start. The new number works.', 429);
+  no(spent(EVERYBODY) ? 'The live TV is used up for today. All the games go on without it.' : 'This number is used up for today. On the TV: Finish, then Start. The new number works, and its stars begin at 0.', 429);
 
 /** So many documents one address may ask for in a minute: five times what a camp needs in which every device has to ask. */
 const MOST_DOCS = 1500;

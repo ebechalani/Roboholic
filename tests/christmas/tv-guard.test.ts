@@ -74,6 +74,13 @@ describe('Pictures from a tablet', () => {
     const ours = files.flatMap(({ tree }) => Array.from(tree.text.matchAll(/strokeDasharray=(\S+ [^"]*"|\S+)/g), (m) => m[1]));
     expect(ours.length).toBeGreaterThan(2);
     for (const d of ours) expect(DASHES.has(d.replace(/"/g, '')), d).toBe(true);
+    // They have what the TV wants to know, and nothing that could change it.
+    for (const { tree } of files)
+      each(tree, (n) => {
+        if (!ts.isJsxOpeningElement(n) && !ts.isJsxSelfClosingElement(n)) return;
+        const names = n.attributes.properties.map((a) => (ts.isJsxAttribute(a) ? a.name.getText() : '...'));
+        if (names.includes('strokeDasharray')) expect(names.filter((name) => /^(id|className|style|\.\.\.)$/.test(name))).toEqual([]);
+      });
     const drawn = (tag: string, attrs: Record<string, string>) => isPicture({ w: 800, h: 600, y: 0, view: [0, 0, 800, 600], html: {}, body: {}, page: [[1, 'svg', {}, [[2, tag, { 'stroke-dasharray': '9 8', ...attrs }, []]]]] });
     expect(drawn('path', { d: 'M8 30 V-10 A14 14 0 0 0 -20 -10 V-4' })).toBe(true);
     expect(drawn('polyline', { points: '12.5,400.0 1000.0,480.0' })).toBe(true);
@@ -81,6 +88,12 @@ describe('Pictures from a tablet', () => {
     // A million dashes, and dashes for everything inside.
     for (const d of ['M0 0H99999', 'M0 0H1e6', 'M0 0H-20000.5']) expect(drawn('path', { d }), d).toBe(false);
     expect(drawn('g', {})).toBe(false);
+    for (const [name, value] of [['rx', '9999in'], ['rx', '50%'], ['ry', '1e9'], ['style', 'rx:2300000px'], ['class', 'x'], ['id', 'a']]) expect(drawn('ellipse', { rx: '27', ry: '32', [name]: value }), value).toBe(false);
+    const canes = (n: number) => isPicture({ w: 800, h: 600, y: 0, view: [0, 0, 800, 600], html: {}, body: {}, page: Array.from({ length: n }, (_, i) => [i, 'path', { 'stroke-dasharray': '9 11', d: 'M8 30 V-10 A14 14 0 0 0 -20 -10 V-4' }, []]) });
+    const { MOST = 0 } = readFileSync(`${DIR}TreeDecorator.tsx`, 'utf8').match(/const MOST = (?<MOST>\d+);/)?.groups ?? {};
+    expect(Number(MOST)).toBeGreaterThan(100);
+    expect(canes(Number(MOST))).toBe(true);
+    expect(canes(400)).toBe(false);
     for (const d of ['.0002', '1 1', '9 8 0 0']) expect(allowed('path', 'stroke-dasharray', d), d).toBeNull();
     expect(allowed('path', 'style', 'fill:none;stroke-dasharray:.0002')).toBe('fill:none');
     expect(allowed('path', 'pathLength', '1000000')).toBeNull();
@@ -108,6 +121,24 @@ describe('Pictures from a tablet', () => {
     // Older iPads write a gradient like this.
     expect(allowed('div', 'style', 'background-image: linear-gradient(red, white)')).toBe('background-image: linear-gradient(red, white)');
     expect(allowed('span', 'style', 'left: 5%; animation-delay: -3s; animation-duration: 14s')).toBe('left: 5%; animation-delay: -3s; animation-duration: 14s');
+  });
+
+  it('a few soft and moving things, as in our games, but not thousands', () => {
+    const many = (n: number, attrs: Record<string, string>) => isPicture({ w: 800, h: 600, y: 0, view: [0, 0, 800, 600], html: {}, body: {}, page: Array.from({ length: n }, (_, i) => [i, 'div', attrs, []]) });
+    for (const [ours, attrs] of [
+      [25, { class: 'flex text-2xl opacity-30 grayscale' }],
+      [150, { class: 'rounded-2xl bg-xmas-cream shadow-md' }],
+      [200, { class: 'transition-transform duration-200' }],
+      [200, { class: 'xmas-confetti absolute', style: 'animation-delay: 0.3s; animation-duration: 3s' }],
+    ] as const) {
+      expect(many(ours, attrs), attrs.class).toBe(true);
+      expect(many(3000, attrs), attrs.class).toBe(false);
+    }
+    expect(many(3000, { style: 'transition: all 999s linear' })).toBe(false);
+    // The colours of the site and the lights that stand still on a TV cost nothing.
+    expect(many(3000, { class: 'xmas-glow bg-xmas-cream text-xmas-ink' })).toBe(true);
+    for (const style of ['column-count: 100000', 'columns: 9', '-webkit-mask-image: linear-gradient(red, transparent)', 'width: 5px !important']) expect(allowed('div', 'style', style), style).toBe('');
+    expect(allowed('div', 'style', 'grid-template-columns: repeat(8, 1fr)')).toBe('grid-template-columns: repeat(8, 1fr)');
   });
 
   const picture = (page: unknown) => ({ w: 800, h: 600, y: 0, view: [0, 0, 800, 600], html: {}, body: { class: 'x' }, page });

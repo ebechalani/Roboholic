@@ -14,6 +14,8 @@ import { useStatus, useSteps } from './tv/onair';
 
 const W = 600;
 const H = 700;
+/** A small child with ten fingers hangs hundreds. (A TV takes 300 candy canes, see tv/guard.ts.) */
+const MOST = 250;
 
 type Kind = 'red' | 'gold' | 'blue' | 'star' | 'bell' | 'cane' | 'bow' | 'robot' | 'gear' | 'flake';
 
@@ -199,7 +201,8 @@ export default function TreeDecorator() {
 
   const hang = useCallback(
     (kind: Kind, at: { x: number; y: number }) => {
-      change([...hung, { id: nextId.current++, kind, ...at }]);
+      // On a full tree the oldest one falls off: it is far behind the others.
+      change([...hung.slice(1 - MOST), { id: nextId.current++, kind, ...at }]);
       sfx.good();
     },
     [change, hung],

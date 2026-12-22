@@ -38,8 +38,12 @@ const viewerId = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b)
 /** Seconds until the next call when a tablet cannot be reached. Every call costs the free plan something. */
 const AGAIN = [3, 10, 30, 90, 300];
 const againAfter = (tries: number) => (tries > AGAIN.length ? CALL_AGAIN : AGAIN[tries - 1] * 1000);
-/** Three tablets, ten minutes, and never a line: in this Wi-Fi no device reaches another. Then one call is enough for each of them. */
-const HOPELESS = { seats: 3, after: 600_000 };
+/**
+ * Three groups, ten minutes, and never a line: in this Wi-Fi no device reaches
+ * another. Then one call is enough for a tablet that comes back. (A group that is
+ * new gets them all: maybe somebody still has to press "Allow" on its tablet.)
+ */
+const HOPELESS = { groups: 3, after: 600_000 };
 
 /** Milliseconds between two pictures of a group, and between two news: whatever a tablet sends, the TV never flashes and never rings all the time. */
 const PICTURE_REST = 170;
@@ -62,8 +66,8 @@ interface Office {
   bytes(c: Caller, bytes: Uint8Array): void;
   screen(c: Caller, s: MediaStream | null): void;
   extra(id: GroupId): number;
-  /** Whether no call of this TV ever got through. */
-  hopeless(): boolean;
+  /** Whether no call of this TV ever got through, and none to this group will. */
+  hopeless(c: Caller): boolean;
 }
 
 /** The line to the tablet of one group. */
@@ -134,6 +138,13 @@ class Caller {
     line?.close();
     this.tries = 0;
     void this.call();
+  }
+
+  /** The tablet said something through the database: somebody plays on it again. */
+  awake(): void {
+    if (!this.away || this.open) return;
+    this.away = false;
+    this.hurry();
   }
 
   /** The tablet answered through the database. */
@@ -210,7 +221,7 @@ class Caller {
     this.tries++;
     this.wall.turned(this, here);
     if (this.away) this.tries = Math.max(this.tries, AGAIN.length);
-    else if (this.sent && this.wall.hopeless()) this.tries = AGAIN.length + 1;
+    else if (this.sent && this.wall.hopeless(this)) this.tries = AGAIN.length + 1;
     this.timer = window.setTimeout(() => void this.call(), againAfter(this.tries));
   }
 
@@ -241,8 +252,8 @@ export class Wall {
   private readonly drawnAt = new Map<GroupId, number>();
   private readonly toldAt = new Map<GroupId, number>();
   private readonly stops: (() => void)[];
-  /** The seats that no call reached, as long as no line ever opened. */
-  private readonly lost = new Set<string>();
+  /** The seats that no call reached, as long as no line ever opened, and their groups. */
+  private readonly lost = new Map<string, GroupId>();
   private lostSince = 0;
   private reached = false;
   private frame = 0;
@@ -280,7 +291,11 @@ export class Wall {
     if (document.visibilityState === 'visible') this.callers.forEach((c) => c.hurry());
   };
 
-  private readonly hopeless = () => !this.reached && this.lost.size >= HOPELESS.seats && Date.now() - this.lostSince > HOPELESS.after;
+  private readonly hopeless = (c: Caller) =>
+    !this.reached &&
+    new Set(this.lost.values()).size >= HOPELESS.groups &&
+    Date.now() - this.lostSince > HOPELESS.after &&
+    Array.from(this.lost).some(([seat, group]) => group === c.group && seat !== c.seat);
 
   /** `off`: the board is gone, and the tablets should know it at once. */
   stop(off = false): void {
@@ -343,7 +358,10 @@ export class Wall {
       }
       // What the tablet before showed does not come back: maybe it was taken off for it.
       if (old && seat.seat !== old.seat) this.forget(id);
-      if (seat.seen !== old?.seen && !this.callers.get(id)?.open) this.does(id, { game: seat.game, line: seat.line, done: seat.done, of: seat.of });
+      if (seat.seen !== old?.seen && !this.callers.get(id)?.open) {
+        this.does(id, { game: seat.game, line: seat.line, done: seat.done, of: seat.of });
+        this.callers.get(id)?.awake();
+      }
       if (this.withScreens && seat.seat && !seat.left && !this.callers.has(id)) {
         this.callers.set(id, new Caller(this.at, this.viewer, id, seat.seat, { turned: this.turned, said: this.said, bytes: this.bytes, screen: this.screen, hopeless: this.hopeless, extra: (g) => this.seats.get(g)?.extra ?? 0 }));
       } else if (old && old.extra !== seat.extra) this.callers.get(id)?.want();
@@ -396,11 +414,14 @@ export class Wall {
 
   private readonly turned = (c: Caller, here: boolean) => {
     if (this.callers.get(c.group) !== c) return;
-    if (here) this.lastHeard.set(c.group, Date.now());
-    if (here) this.reached = true;
-    else if (c.sent) {
+    if (here) {
+      this.lastHeard.set(c.group, Date.now());
+      // The first line of all: maybe the way is free for the others now, and they wait for a long time.
+      if (!this.reached) this.callers.forEach((o) => o !== c && !o.waits && o.hurry());
+      this.reached = true;
+    } else if (c.sent) {
       if (this.lost.size === 0) this.lostSince = Date.now();
-      this.lost.add(c.seat);
+      this.lost.set(c.seat, c.group);
     }
     this.changed();
   };

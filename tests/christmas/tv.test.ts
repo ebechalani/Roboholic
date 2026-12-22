@@ -1,10 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CANNON_LEVELS } from '@/lib/christmas/cannon';
 import { ROOMS } from '@/lib/christmas/escape';
 import { GAMES } from '@/lib/christmas/games';
 import { ROUNDS } from '@/lib/christmas/patterns';
 import { LEVELS } from '@/lib/christmas/reindeer';
-import { BOARD_HOURS, BUDGET, CODE_LENGTH, EMPTY_SEAT, GOALS, GROUPS, MOST_PIC, MOST_SAID, ONE_BOARD, STAR_RULES, STOP_PICTURES, addResult, byHand, cleanBest, cleanNews, cleanShow, digits, gridFor, isCode, isToday, mostStars, readSeat, restBetween, starsOf, steps } from '@/lib/christmas/tv';
+import { BOARD_HOURS, BUDGET, CODE_LENGTH, EMPTY_SEAT, GOALS, GROUPS, MOST_PIC, MOST_SAID, ONE_BOARD, STAR_RULES, STOP_PICTURES, addResult, byHand, cleanBest, cleanNews, cleanShow, digits, gridFor, isCode, isOpen, mostStars, readSeat, restBetween, starsOf, steps } from '@/lib/christmas/tv';
 
 describe('The groups on the live TV', () => {
   it('are twelve different animals in twelve different colours', () => {
@@ -121,10 +121,32 @@ describe('The code and the free plan', () => {
     expect(digits(' 52-207x')).toBe('52207');
   });
 
-  it('a board of yesterday is over', () => {
-    const opened = Date.now();
-    expect(isToday(opened + BOARD_HOURS * 3_600_000)).toBe(true);
-    expect(isToday(opened + BOARD_HOURS * 3_600_000 - 24 * 3_600_000)).toBe(false);
+  it('a board is over after the day of the camp, and not when it is midnight in California', () => {
+    const at = (time: string, opened: string, skew = 0) => {
+      vi.setSystemTime(new Date(time).getTime() - skew);
+      return isOpen({ closes: new Date(opened).getTime() + BOARD_HOURS * 3_600_000, skew });
+    };
+    vi.useFakeTimers();
+    try {
+      const morning = '2026-12-23T09:30:00+02:00';
+      expect(at('2026-12-23T09:30:01+02:00', morning)).toBe(true);
+      // Midnight in California, in New York and in London.
+      for (const time of ['10:00:01', '07:30:00', '02:00:01']) expect(at(`2026-12-23T${time}+02:00`, '2026-12-23T01:00:00+02:00')).toBe(true);
+      expect(at('2026-12-23T23:29:00+02:00', morning)).toBe(true);
+      expect(at('2026-12-23T23:31:00+02:00', morning)).toBe(false);
+      // Somebody tried it the evening before.
+      const evening = '2026-12-22T19:00:00+02:00';
+      expect(at('2026-12-22T23:59:00+02:00', evening)).toBe(true);
+      expect(at('2026-12-23T00:01:00+02:00', evening)).toBe(false);
+      expect(at('2026-12-23T08:00:00+02:00', evening)).toBe(false);
+      // A tablet whose clock is wrong by days, before or after.
+      for (const skew of [-3, 3, 400].map((days) => days * 24 * 3_600_000 + 7_000_000)) {
+        expect(at('2026-12-23T14:00:00+02:00', morning, skew)).toBe(true);
+        expect(at('2026-12-23T08:00:00+02:00', evening, skew)).toBe(false);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a camp without a single direct line has pictures all day, and the free plan is enough for it', () => {

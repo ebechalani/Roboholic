@@ -6,7 +6,7 @@
  */
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { GameId } from '@/lib/christmas/games';
-import { CALL_AGAIN, MOST_PIC, addResult, cleanBest, groupById, isToday, starsOf, steps, type Best, type Group, type GroupId, type Levels, type News, type Show } from '@/lib/christmas/tv';
+import { CALL_AGAIN, MOST_PIC, addResult, cleanBest, groupById, isOpen, starsOf, steps, type Best, type Group, type GroupId, type Levels, type News, type Show } from '@/lib/christmas/tv';
 import { TvError, ask, watch, type Doc } from './api';
 import { Line, canCall, lock, lockBytes, pack, unlock } from './line';
 import { takePicture } from './mirror';
@@ -149,15 +149,10 @@ interface Place {
 
 const STORE = 'xmas-tv-place';
 
-/** Whether its board is still open, and not the one of yesterday. */
-function lasts({ closes, skew }: Place): boolean {
-  return closes - skew > Date.now() && isToday(closes - skew);
-}
-
 function stored(): Place | null {
   try {
     const p = JSON.parse(window.localStorage.getItem(STORE) ?? 'null') as Place | null;
-    return p && lasts(p) && groupById(p.group) ? p : null;
+    return p && isOpen(p) && groupById(p.group) ? p : null;
   } catch {
     return null;
   }
@@ -228,6 +223,10 @@ class Station {
   private screen: MediaStream | null = null;
   /** Since when nobody sees this page; 0 when it is in front. */
   private awayAt = 0;
+  /** The TVs that had a line when the page went dark. */
+  private had: string[] = [];
+  /** The TVs to look for after a pause; null when that is done. */
+  private missed: string[] | null = null;
 
   constructor(readonly place: Place) {
     this.stopWatching = watch(place, 'links', { field: 'seat', is: place.seat }, (docs) => docs.forEach((d) => void this.called(d)));
@@ -240,8 +239,8 @@ class Station {
     document.addEventListener('visibilitychange', this.seen);
     window.addEventListener('online', this.seen);
     this.beat = window.setInterval(this.tick, 50);
-    // A tablet can stay on all night, and then its TV is gone.
-    this.night = window.setInterval(() => lasts(this.place) || end(''), 60_000);
+    // A tablet can stay on all night, and then its TV is gone. (As long as one shows us it is not over, whatever our clock says.)
+    this.night = window.setInterval(() => isOpen(this.place) || this.live().length > 0 || end(''), 60_000);
   }
 
   stop(): void {
@@ -528,24 +527,35 @@ class Station {
     change({ ...OFF, notice: now ? 'Another window of this computer is on the TV now.' : '' });
   };
 
-  /** Back after a pause (the tablet slept, the Wi-Fi was away): when no TV answers any more, come in again. */
+  /** The TVs with an open line. */
+  private live(): string[] {
+    return Array.from(this.tvs).flatMap(([viewer, tv]) => (tv.line.open ? [viewer] : []));
+  }
+
+  /** Back after a pause (the tablet slept, the Wi-Fi was away): when a TV does not answer any more, come in again. */
   private readonly seen = () => {
     const now = Date.now();
     if (document.visibilityState !== 'visible') {
       // The Wi-Fi can be back before somebody unlocks the screen: that is not when it went away.
+      if (!this.awayAt) this.had = this.live();
       this.awayAt ||= now;
       // Nobody has to call a dark tablet: it comes in again by itself. (With a shared window the page is hidden all the time.)
       if (!this.screen) this.tvs.forEach((tv) => tv.line.send({ t: 'away' }));
       return;
     }
-    const away = this.awayAt ? now - this.awayAt : Infinity;
+    // A short look at the tablet between two pauses does not end the search.
+    if (!this.awayAt) this.missed ??= this.live();
+    else if (now - this.awayAt > 5000) this.missed ??= this.had;
     this.awayAt = 0;
     this.tellAll();
-    if (away < 5000) return;
+    if (!this.missed) return;
     // A TV that is still there says something every four seconds.
     window.setTimeout(() => {
-      if (this.over || document.visibilityState !== 'visible') return;
-      if (![...this.tvs.values()].some((tv) => tv.line.heardSince(now))) void comeBack();
+      if (this.over || !this.missed || document.visibilityState !== 'visible') return;
+      const here = (viewer: string) => this.tvs.get(viewer)?.line.heardSince(now) === true;
+      const all = this.missed.every(here) && Array.from(this.tvs.keys()).some(here);
+      this.missed = null;
+      if (!all) void comeBack();
     }, 5000);
   };
 }
@@ -600,7 +610,7 @@ export async function comeBack(): Promise<void> {
   const place = stored();
   if (!place) {
     // This page was open all night: its TV is gone. (Where nothing can be stored, the place lasts as long as the page.)
-    if (air.state !== 'off' && !(station && lasts(station.place))) end('');
+    if (air.state !== 'off' && !(station && isOpen(station.place))) end('');
     return;
   }
   window.clearTimeout(coming);

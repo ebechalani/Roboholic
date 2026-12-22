@@ -29,7 +29,9 @@ function calm(style: string): string {
     .filter((rule) => {
       const [name = '', value = ''] = rule.split(':').map((part) => part.trim().toLowerCase());
       // Not every "image": older iPads write the stripes of the piano as background-image.
-      if (/url|image-set|filter|dash|path|\\/i.test(rule)) return false;
+      if (/url|image-set|filter|dash|path|!|\\/i.test(rule)) return false;
+      // Text in 100,000 columns, and boxes behind soft masks.
+      if (/^(-webkit-)?(column|mask)/.test(name)) return false;
       // A thousand soft shadows keep a TV busy for a minute. Ours is one hard edge inside a card.
       if (name.endsWith('shadow')) return value.includes('inset') && value.length < 60;
       if (name === 'animation-duration') return /^[\d.]+s$/.test(value) && parseFloat(value) >= 1;
@@ -58,8 +60,18 @@ const MOST_PIECES = 12_000;
 const MOST_ATTRIBUTES = 40;
 /** All the copies of all the lines (`use`), as text. */
 const MOST_COPIED = 20_000_000;
-/** All the lines with dashes, as text. */
-const MOST_DASHED = 20_000;
+/** All the lines with dashes, as text. (An ellipse counts for 40 letters.) */
+const MOST_DASHED = 12_000;
+/**
+ * Classes of the whole site that cost a TV a lot when thousands of boxes have
+ * them: soft ones, shadows, and what moves. Our games: at most 25 (the pictures
+ * of the bingo that nobody has called yet), 50 and 150.
+ */
+const COSTLY: readonly [RegExp, number][] = [
+  [/blur|drop-shadow|brightness|contrast|grayscale|invert|saturate|sepia|hue-rotate|blend/, 60],
+  [/shadow/, 400],
+  [/animate-|transition|xmas-(flake|confetti|wobble|drop|banner|cheer|pop)/, 600],
+];
 
 function isAttributes(v: unknown): v is Record<string, string> {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
@@ -74,6 +86,7 @@ export function isPicture(v: unknown): v is Picture {
   let photos = 0;
   let copied = 0;
   let dashed = 0;
+  const costly = COSTLY.map(() => 0);
   const numbers = new Set<number>();
   /** What can be copied: how long it is. Only a line with a name of its own and nothing in it, because copies of copies have no end. */
   const originals = new Map<string, number>();
@@ -85,11 +98,15 @@ export function isPicture(v: unknown): v is Picture {
     if (typeof n !== 'number' || numbers.has(n) || typeof tag !== 'string' || (tag === 'img' && ++photos > 2)) return false;
     numbers.add(n);
     if (!isAttributes(attrs) || !Array.isArray(kids)) return false;
+    // A style that moves counts like a class.
+    const looks = `${attrs.class ?? ''} ${/transition|animat/i.test(attrs.style ?? '') ? 'transition' : ''}`;
+    if (COSTLY.some(([kind, most], i) => kind.test(looks) && ++costly[i] > most)) return false;
     if ('stroke-dasharray' in attrs) {
-      // Not for a whole group of lines, and not for one that is a million long.
-      const line = [attrs.d, attrs.points, attrs.rx, attrs.ry].join(' ');
-      dashed += line.length;
-      if (!/^(path|polyline|ellipse)$/.test(tag) || dashed > MOST_DASHED || /(^|[^\d.])\d{5}|e/i.test(line)) return false;
+      // Not for a whole group of lines, not for one that is a million long, and not for one that is copied or gets its size elsewhere.
+      const { d = '', points = '', rx = '0', ry = '0' } = attrs;
+      dashed += Math.max(40, d.length + points.length);
+      if (!/^(path|polyline|ellipse)$/.test(tag) || dashed > MOST_DASHED || /(^|[^\d.])\d{5}|e/i.test(`${d} ${points}`)) return false;
+      if (![rx, ry].every((r) => /^\d{1,4}(\.\d+)?$/.test(r)) || 'id' in attrs || 'class' in attrs || 'style' in attrs) return false;
     }
     if (tag === 'use') {
       copied += originals.get(attrs.href) ?? Infinity;

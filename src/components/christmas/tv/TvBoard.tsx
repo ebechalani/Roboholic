@@ -12,7 +12,7 @@ import { ArrowLeft, Gamepad2, Maximize, Minimize, Minus, MonitorPlay, Plus, Powe
 import { QRCodeSVG } from 'qrcode.react';
 import { useAuth } from '@/lib/auth/AuthProvider';
 import { GAMES, gameById, type GameInfo } from '@/lib/christmas/games';
-import { BOARD_HOURS, CODE_LENGTH, GROUPS, SLOW_TIPS, digits, groupById, gridFor, isCode, isToday, type Group, type GroupId, type News } from '@/lib/christmas/tv';
+import { BOARD_HOURS, CODE_LENGTH, GROUPS, SLOW_TIPS, digits, groupById, gridFor, isCode, isOpen, type Group, type GroupId, type News } from '@/lib/christmas/tv';
 import { Button, Confetti, GameFrame, Garland, HoldButton, Snowfall } from '../kit';
 import { SCREENS } from '../screens';
 import { keepSoundAwake, sfx, speak, useMuted, useSoundAllowed } from '../sound';
@@ -30,17 +30,11 @@ interface Saved extends At {
   skew: number;
 }
 
-/** Finished: its time is up, or it is from yesterday. A laptop that sleeps all night must not wake up with the old board. */
-function isOver(s: Saved): boolean {
-  const closes = s.closes - s.skew; // on our own clock, which can be wrong
-  return closes < Date.now() || !isToday(closes);
-}
-
 const STORE = 'xmas-tv-board';
 function stored(): Saved | null {
   try {
     const s = JSON.parse(window.localStorage.getItem(STORE) ?? 'null') as Saved | null;
-    return s && !isOver(s) ? s : null;
+    return s && isOpen(s) ? s : null; // A laptop that sleeps all night must not wake up with the old board.
   } catch {
     return null;
   }
@@ -605,7 +599,7 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
     };
   }, []);
   useEffect(() => {
-    if (isOver(at)) onEnd();
+    if (!isOpen(at)) onEnd();
   }, [now, at, onEnd]);
   useEffect(() => {
     if (!panel) return;
