@@ -165,7 +165,7 @@ function Finish({ now }: { now: Running }) {
     if (place > 0 && place <= 3) sfx.win();
     else sfx.good();
   }, [known, place]);
-  const points = mine?.score ?? scoreNow();
+  const points = mine?.score ?? scoreNow(challenge.n);
   return (
     <div data-tv-skip="" role="status" className={COVER}>
       {challenge.off ? (

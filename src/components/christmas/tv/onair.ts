@@ -51,13 +51,49 @@ export const clearNotice = () => change({ notice: '' });
 // ── What the games tell ──────────────────────────────────────────
 
 const NOTHING: Show = { game: null, line: '', done: 0, of: 0, round: 0, score: 0, finished: false };
-let show = NOTHING;
+
+/**
+ * The points of this group in a challenge. They belong to the group and not
+ * to the open game: a team that is through may look at another game, and a
+ * page that is loaded again has not lost them.
+ */
+type Points = Pick<Show, 'round' | 'score' | 'finished'>;
+const NO_POINTS: Points = { round: 0, score: 0, finished: false };
+const POINTS = 'xmas-tv-points';
+function storedPoints(): Points {
+  try {
+    const p = JSON.parse(window.sessionStorage.getItem(POINTS) ?? 'null') as Partial<Points> | null;
+    return p && Number.isFinite(p.round) && Number.isFinite(p.score) ? { round: Number(p.round), score: Number(p.score), finished: p.finished === true } : NO_POINTS;
+  } catch {
+    return NO_POINTS;
+  }
+}
+let points = typeof window === 'undefined' ? NO_POINTS : storedPoints();
+/** What the group had when its game was opened: a game that starts anew in the same challenge does not take it away. */
+let had = points;
+function keepPoints(next: Points): void {
+  points = next;
+  try {
+    window.sessionStorage.setItem(POINTS, JSON.stringify(next));
+  } catch {
+    // Where nothing can be stored, the points last as long as the page.
+  }
+}
+/** Another group, or no TV any more: the points stay behind. */
+function forgetPoints(): void {
+  keepPoints(NO_POINTS);
+  had = NO_POINTS;
+  show = { ...show, ...NO_POINTS };
+}
+
+let show: Show = { ...NOTHING, ...points };
 let news: News | null = null;
 
 /** Which game is open. Said before the game is drawn, so that it does not wipe out the first line of the game. */
 export function setGame(game: GameId | null): void {
   if (show.game === game) return;
-  show = { ...NOTHING, game };
+  had = points;
+  show = { ...NOTHING, ...points, game };
   // At once: the TV has to know it before the first picture of the new game comes.
   station?.told(true);
 }
@@ -79,14 +115,19 @@ export function useStatus(line: string, done = 0, of = 0): void {
  * versus.tsx has it). `finished`: through before the time is up.
  */
 export function setScore(round: number, score: number, finished = false): void {
-  if (show.round === round && show.score === score && show.finished === finished) return;
-  show = { ...show, round, score, finished };
+  // The game was opened again in the same challenge: it counts from nothing, and the group keeps what it had.
+  const before = had.round === round ? had : NO_POINTS;
+  const next: Points = { round, score: Math.max(score, before.score), finished: finished || before.finished };
+  if (show.round === next.round && show.score === next.score && show.finished === next.finished) return;
   // Who is through says it at once: the others may be waiting for it.
-  station?.told(finished);
+  const through = next.finished && !(show.round === round && show.finished);
+  keepPoints(next);
+  show = { ...show, ...next };
+  station?.told(through);
 }
 
-/** The points that this group has now. */
-export const scoreNow = () => show.score;
+/** The points that this group has in the challenge with this number. */
+export const scoreNow = (round: number) => (show.round === round ? show.score : 0);
 
 /** The time is up: the TV has to know the last points now, also the one that no direct line reaches. */
 export const lastScore = () => station?.last();
@@ -674,6 +715,7 @@ function end(notice: string): void {
   station = null;
   window.clearTimeout(coming);
   store(null);
+  forgetPoints();
   change({ ...OFF, notice });
 }
 
@@ -693,7 +735,10 @@ export async function goOnAir(code: string, group: GroupId, force: boolean): Pro
   const before = station?.place ?? stored();
   const answer = await ask<Omit<Place, 'code' | 'group' | 'levels' | 'skew'> & { now: number }>('join', { code, group, force });
   // The TV of another room would show this tablet all day.
-  if (before && (before.code !== code || before.group !== group)) void goodbye(before);
+  if (before && (before.code !== code || before.group !== group)) {
+    void goodbye(before);
+    forgetPoints();
+  }
   begin({ ...answer, best: cleanBest(answer.best), code, group, levels: {}, skew: answer.now - Date.now() });
 }
 
@@ -744,6 +789,7 @@ export async function leaveTv(): Promise<void> {
   station = null;
   window.clearTimeout(coming);
   store(null);
+  forgetPoints();
   change(OFF);
   if (place) await goodbye(place);
 }
