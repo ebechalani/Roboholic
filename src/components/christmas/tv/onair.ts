@@ -675,6 +675,9 @@ class Station {
     if (now?.seat === this.place.seat) return;
     this.stop();
     station = null;
+    // The place went to another window, and with it the challenge and its points.
+    forgetPoints();
+    forgetRound();
     change({ ...OFF, notice: now ? 'Another window of this computer is on the TV now.' : '' });
   };
 

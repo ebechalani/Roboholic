@@ -192,9 +192,12 @@ export default function GiftCatcher() {
   /** When the challenge ends, on the clock of this tablet. 0 without one. */
   const ends = useRef(0);
   ends.current = versus?.ends ?? 0;
+  /** Whether somebody has steered the sleigh in this round: a tablet that lies on the table alone wins no challenge. */
+  const steered = useRef(false);
 
   const start = useCallback(() => {
     steer.current = { dir: 0, target: null };
+    steered.current = false;
     keys.current.clear();
     sfx.bell();
     setPhase('playing');
@@ -233,7 +236,7 @@ export default function GiftCatcher() {
       draw(c, state, pops);
       if (scoreRef.current) scoreRef.current.textContent = String(state.score);
       setStatus(`${state.score} ${state.score === 1 ? 'point' : 'points'}`);
-      if (round) setScore(round, state.score);
+      if (round) setScore(round, steered.current ? state.score : 0);
       // In a challenge its clock counts: a group that came late has less time than the game itself would give.
       const left = ends.current ? (ends.current - Date.now()) / 1000 : ROUND_SECONDS - state.t;
       if (timeRef.current) timeRef.current.textContent = String(Math.max(0, Math.ceil(left)));
@@ -269,6 +272,7 @@ export default function GiftCatcher() {
       let dir = 0;
       keys.current.forEach((k) => (dir += side[k]));
       steer.current = { dir: Math.sign(dir) as -1 | 0 | 1, target: null };
+      if (dir !== 0) steered.current = true;
     };
     const down = (e: KeyboardEvent) => {
       if (e.key in side) {
@@ -295,7 +299,9 @@ export default function GiftCatcher() {
   const { resting } = useRest(phase, 900);
   const point = (clientX: number) => {
     const box = canvasRef.current?.getBoundingClientRect();
-    if (box) steer.current = { dir: 0, target: ((clientX - box.left) / box.width) * FIELD.w };
+    if (!box) return;
+    steer.current = { dir: 0, target: ((clientX - box.left) / box.width) * FIELD.w };
+    steered.current = true;
   };
 
   return (

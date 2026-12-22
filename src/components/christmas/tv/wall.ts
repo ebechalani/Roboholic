@@ -393,7 +393,12 @@ export class Wall {
       // What the tablet before showed does not come back: maybe it was taken off for it.
       if (old && seat.seat !== old.seat) this.forget(id);
       if (seat.seen !== old?.seen && !this.callers.get(id)?.open) {
-        this.does(id, { game: seat.game, line: seat.line, done: seat.done, of: seat.of, round: seat.round, score: seat.score, finished: seat.finished });
+        // A tablet that comes in again has a new seat without points in the database, and says its own a moment later.
+        // Until then the TV keeps what it knows of the challenge that runs: the winners may be named in just that moment.
+        const had = this.shows.get(id);
+        const kept = this.challenge !== null && had?.round === this.challenge.n && seat.round !== had.round && seat.seat !== '' && !seat.left;
+        const points = kept ? had : seat;
+        this.does(id, { game: seat.game, line: seat.line, done: seat.done, of: seat.of, round: points.round, score: points.score, finished: points.finished });
         this.callers.get(id)?.awake();
       }
       if (this.withScreens && seat.seat && !seat.left && !this.callers.has(id)) {
