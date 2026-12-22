@@ -93,7 +93,7 @@ export default function PresentTower() {
   const height = towerHeight(tower);
   const top = tower.boxes[tower.boxes.length - 1];
   useStatus(phase === 'ready' ? '' : `${height} ${height === 1 ? 'present' : 'presents'}${best > height ? `, best ${best}` : ''}`);
-  useAward('tower', phase === 'over', steps(height, level === 'calm' ? GOALS.towerCalm : GOALS.towerQuick), `stacked ${height} ${height === 1 ? 'present' : 'presents'}`);
+  useAward('tower', phase === 'over' && height > 0, steps(height, level === 'calm' ? GOALS.towerCalm : GOALS.towerQuick), `stacked ${height} ${height === 1 ? 'present' : 'presents'}`);
   // The camera climbs with the tower.
   const climb = Math.max(0, (tower.boxes.length + 2) * H - (VIEW - 90));
 

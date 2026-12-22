@@ -5,11 +5,15 @@ import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, type DocumentReference, type Firestore } from 'firebase-admin/firestore';
 import {
   BOARD_HOURS,
+  BUDGET,
+  CALL_AGAIN,
   CODE_LENGTH,
   EMPTY_SEAT,
   MOST_PIC,
   MOST_SAID,
   MOST_STARS,
+  ONE_BOARD,
+  STOP_PICTURES,
   byHand,
   cleanBest,
   cleanNews,
@@ -19,6 +23,7 @@ import {
   readSeat,
   restBetween,
   starsOf,
+  type Crowd,
   type GroupId,
   type Seat,
 } from '@/lib/christmas/tv';
@@ -29,6 +34,8 @@ import type { GameId } from '@/lib/christmas/games';
 //  Public, like the games: camp children have no accounts. A number from the
 //  TV opens one board for one day, and nothing but colours, stars and game
 //  results can be stored: no names, and only the words of our own games.
+//  (Pictures and calls are locked, so this file cannot look into them. The TV
+//  does it: see guard.ts.)
 //
 //  programs/christmas-tv/boards/{id}/groups/{colour}   what the TV shows
 //  programs/christmas-tv/boards/{id}/links/{tv-colour} how a TV and a tablet
@@ -62,7 +69,6 @@ interface Board {
   lineKey: string;
   /** Hash of the key of the TV that opened the board. */
   lock: string;
-  opened: number;
   closes: number;
 }
 
@@ -70,6 +76,8 @@ const HOUR = 3_600_000;
 const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 const secret = (bytes: number) => randomBytes(bytes).toString('base64url');
 const text = (v: unknown, most: number) => (typeof v === 'string' && v.length <= most ? v : '');
+/** Something that a tablet or a TV has locked: only the letters of base64. */
+const locked = (v: unknown, most: number) => (/^[A-Za-z0-9+/=]*$/.test(text(v, most)) ? text(v, most) : '');
 const no = (error: string, status: number, more: object = {}) => NextResponse.json({ error, ...more }, { status });
 
 const boardRef = (db: Firestore, id: string) => db.collection('programs').doc('christmas-tv').collection('boards').doc(id);
@@ -80,15 +88,13 @@ const codeRef = (db: Firestore, code: string) => db.collection('christmasCodes')
 // wild and against guessing codes, and they cost nothing.
 
 const counts = new Map<string, { n: number; until: number }>();
-function tooMany(what: string, most: number, ms = 60_000): boolean {
+function tooMany(what: string, most: number, ms = 60_000, n = 1): boolean {
   const now = Date.now();
   if (counts.size > 5000) counts.clear();
-  const c = counts.get(what);
-  if (!c || c.until < now) {
-    counts.set(what, { n: 1, until: now + ms });
-    return false;
-  }
-  return ++c.n > most;
+  let c = counts.get(what);
+  if (!c || c.until < now) counts.set(what, (c = { n: 0, until: now + ms }));
+  c.n += n;
+  return c.n > most;
 }
 
 /** Whether it was too many already, without counting. */
@@ -97,17 +103,43 @@ function full(what: string, most: number): boolean {
   return c !== undefined && c.until > Date.now() && c.n >= most;
 }
 
-/** The free plan allows 20,000 writes and 50,000 reads a day for the whole academy. The TV may never use them up. */
-const MOST_WRITES = 8000;
-const MOST_READS = 15_000;
-let spent = { day: '', writes: 0, reads: 0 };
-function today(): typeof spent {
-  const day = new Date().toISOString().slice(0, 10);
-  if (spent.day !== day) spent = { day, writes: 0, reads: 0 };
-  return spent;
+// What the TV used today of its part of the free plan (BUDGET).
+type Cost = keyof typeof BUDGET;
+const EVERYBODY = '';
+let day = '';
+const bills = new Map<string, Record<Cost, number>>();
+function bill(board: string): Record<Cost, number> {
+  const today = new Date().toISOString().slice(0, 10);
+  if (day !== today || bills.size > 5000) bills.clear();
+  day = today;
+  const b = bills.get(board) ?? { writes: 0, reads: 0 };
+  bills.set(board, b);
+  return b;
 }
-const overBudget = (writes = 1) => (today().writes += writes) > MOST_WRITES;
-const overRead = (reads = 0) => (today().reads += reads) > MOST_READS;
+/** What the database really had to do. A call that is refused before that costs nothing. */
+function spend(board: string, what: Cost, n = 1): void {
+  bill(EVERYBODY)[what] += n;
+  if (board !== EVERYBODY) bill(board)[what] += n;
+}
+/** A group changed: one write, and every TV that listens reads it. */
+function spendOnGroup(board: string): void {
+  spend(board, 'writes');
+  spend(board, 'reads', Math.max(1, tvsOn(board)));
+}
+/** Whether this board, or all of them together, had enough today: all of its budget, or this part of it. */
+const over = (board: string, what: Cost, part = 1) => bill(EVERYBODY)[what] >= BUDGET[what] * part || (board !== EVERYBODY && bill(board)[what] >= BUDGET[what] * part * ONE_BOARD);
+/** Enough for coming in, for direct lines and for stars, which always go first. */
+const spent = (board: string) => over(board, 'writes') || over(board, 'reads');
+
+/** So many documents one address may ask for in a minute: five times what a camp needs in which every device has to ask. */
+const MOST_DOCS = 1500;
+const askedALot = (ip: string) => full(`docs ${ip}`, MOST_DOCS);
+/** Documents for somebody who asked for them. */
+function handOut(board: string, ip: string, docs: number): void {
+  const n = Math.max(1, docs); // An empty answer costs one read too.
+  spend(board, 'reads', n);
+  tooMany(`docs ${ip}`, MOST_DOCS, 60_000, n);
+}
 
 /**
  * When the database does not answer (the free plan is used up, or it has a bad
@@ -115,19 +147,43 @@ const overRead = (reads = 0) => (today().reads += reads) > MOST_READS;
  * than a few seconds, and after that the database gets a rest.
  */
 let restUntil = 0;
-async function soon<T>(work: Promise<T>): Promise<T> {
+/** So many calls in a row got no answer. A single one can have a reason of its own. */
+let late = 0;
+async function soon(work: Promise<NextResponse>): Promise<NextResponse> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, reject) => {
+  const tooLate = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
-      restUntil = Date.now() + 30_000;
+      if (++late >= 3) restUntil = Date.now() + 30_000;
       reject(new Error('The database does not answer.'));
     }, 7000);
   });
   work.catch(() => undefined);
   try {
-    return await Promise.race([work, late]);
+    const answer = await Promise.race([work, tooLate]);
+    if (answer.ok) late = 0;
+    return answer;
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/**
+ * One change after the other for each group. Two at the same moment (a coach
+ * who taps quickly, two tablets that want the same animal) would stop each
+ * other for seconds. Nobody waits long for a change that hangs.
+ */
+const turns = new Map<string, Promise<void>>();
+async function inTurn<T>(ref: DocumentReference, work: () => Promise<T>): Promise<T> {
+  const before = turns.get(ref.path);
+  let done = () => {};
+  const mine = new Promise<void>((go) => (done = go));
+  turns.set(ref.path, mine);
+  try {
+    if (before) await Promise.race([before, new Promise((go) => setTimeout(go, 3000))]);
+    return await work();
+  } finally {
+    done();
+    if (turns.get(ref.path) === mine) turns.delete(ref.path);
   }
 }
 
@@ -137,19 +193,24 @@ const known = new Map<string, { board: Board; until: number }>();
 const REMEMBER = 3 * HOUR;
 const remember = (code: string, board: Board) => known.set(code, { board, until: Date.now() + REMEMBER });
 
-async function findBoard(db: Firestore, code: unknown, ip: string): Promise<Board | NextResponse> {
+/** `sure`: ask the database. Another copy of this server may have closed the board, and this one would not know it. */
+async function findBoard(db: Firestore, code: unknown, ip: string, sure = false): Promise<Board | NextResponse> {
   if (!isCode(code)) return no(`The number has ${CODE_LENGTH} digits. It is on the TV.`, 400);
   const now = Date.now();
   const memory = known.get(code);
-  if (memory && memory.until > now && memory.board.closes > now) {
+  const inUse = memory !== undefined && memory.until > now && memory.board.closes > now;
+  if (inUse && !sure) {
     memory.until = now + REMEMBER;
     return memory.board;
   }
   // Only wrong numbers count: a whole camp sits behind one address. A board that
   // is in use is remembered, so these brakes do not stop it.
-  if (full(`wrong ${ip}`, 100) || full('wrong', 300)) return no('Too many wrong numbers. Wait ten minutes.', 429);
+  if (!inUse && (full(`wrong ${ip}`, 100) || full('wrong', 300))) return no('Too many wrong numbers. Wait ten minutes.', 429);
+  if (over(memory?.board.board ?? EVERYBODY, 'reads')) return no('The TV is full for today.', 429);
+  spend(memory?.board.board ?? EVERYBODY, 'reads');
   const board = (await codeRef(db, code).get()).data() as Board | undefined;
   if (!board || board.closes < now) {
+    known.delete(code);
     tooMany(`wrong ${ip}`, 100, 600_000);
     tooMany('wrong', 300, HOUR);
     return no('No TV has this number. Look at the TV again.', 404);
@@ -163,6 +224,7 @@ async function erase(db: Firestore, code: string, id: string): Promise<void> {
   const ref = boardRef(db, id);
   const [groups, links] = await Promise.all([ref.collection('groups').listDocuments(), ref.collection('links').listDocuments()]);
   const all = [...groups, ...links, codeRef(db, code)];
+  spend(EVERYBODY, 'reads', all.length);
   known.delete(code);
   // The code goes last: whatever stops this, the next new board finds the rest and goes on.
   for (let i = 0; i < all.length; i += 400) {
@@ -173,18 +235,20 @@ async function erase(db: Firestore, code: string, id: string): Promise<void> {
 }
 
 async function open(db: Firestore, ip: string) {
-  if (tooMany(`open ${ip}`, 12, HOUR) || tooMany('open', 40, HOUR) || overBudget(2)) return no('Too many new boards. Wait a little.', 429);
+  // A camp with a TV in every room, all behind one address, and coaches who are still trying it out.
+  if (tooMany(`open ${ip}`, 30, HOUR) || tooMany('open', 60, HOUR) || spent(EVERYBODY)) return no('Too many new boards. Wait a little.', 429);
   const now = Date.now();
   // Yesterday's boards go away now; nobody has to think of it.
   const old = await db.collection('christmasCodes').where('closes', '<', now).limit(4).get();
   for (const d of old.docs) await erase(db, d.id, (d.data() as Board).board).catch(() => undefined);
 
   const key = secret(18);
-  const board: Board = { board: secret(12), lineKey: randomBytes(16).toString('base64'), lock: hash(key), opened: now, closes: now + BOARD_HOURS * HOUR };
+  const board: Board = { board: secret(12), lineKey: randomBytes(16).toString('base64'), lock: hash(key), closes: now + BOARD_HOURS * HOUR };
   for (let tries = 0; tries < 8; tries++) {
     const code = String(randomInt(10 ** (CODE_LENGTH - 1), 10 ** CODE_LENGTH));
     try {
       await codeRef(db, code).create({ ...board });
+      spend(EVERYBODY, 'writes');
       remember(code, board);
       return NextResponse.json({ code, key, board: board.board, lineKey: board.lineKey, closes: board.closes, now });
     } catch {
@@ -197,10 +261,9 @@ async function open(db: Firestore, ip: string) {
 /** Whether a colour belongs to somebody: a tablet plays for it, or it has stars already. */
 const isTaken = (s: Seat) => (s.seat !== '' && !s.left) || starsOf(s.best, s.extra) > 0;
 
-async function look(db: Firestore, board: Board) {
-  if (overRead()) return no('The TV is full for today.', 429);
+async function look(db: Firestore, board: Board, ip: string) {
   const groups = await boardRef(db, board.board).collection('groups').get();
-  overRead(groups.size + 1);
+  handOut(board.board, ip, groups.size);
   const taken = groups.docs.filter((d) => isTaken(readSeat(d.data()))).map((d) => d.id);
   return NextResponse.json({ board: board.board, lineKey: board.lineKey, closes: board.closes, now: Date.now(), taken });
 }
@@ -210,7 +273,8 @@ async function look(db: Firestore, board: Board) {
 const groupRef = (db: Firestore, board: Board, group: GroupId) => boardRef(db, board.board).collection('groups').doc(group);
 
 async function join(db: Firestore, board: Board, group: GroupId, body: Body) {
-  if (overBudget()) return no('The TV is full for today.', 429);
+  if (spent(board.board)) return no('The TV is full for today.', 429);
+  spend(board.board, 'reads');
   const ref = groupRef(db, board, group);
   const seat = secret(6);
   const mine = text(body.key, 60);
@@ -218,19 +282,22 @@ async function join(db: Firestore, board: Board, group: GroupId, body: Body) {
   // it: should this answer get lost on the way, it can ask once more.
   const key = mine || secret(18);
   const now = Date.now();
-  const before = await db.runTransaction(async (t) => {
-    const old = (await t.get(ref)).data();
-    const same = mine !== '' && old?.lock === hash(mine);
-    if (mine && !same) return null;
-    const was = old ? readSeat(old) : EMPTY_SEAT;
-    if (isTaken(was) && !same && body.force !== true) return null;
-    // A new tablet goes on where the old one was: the stars belong to the group.
-    const next: Seat = { ...EMPTY_SEAT, seat, best: was.best, extra: was.extra, seen: now, at: now };
-    t.set(ref, { ...next, lock: hash(key), said: saidBy(old) });
-    return was;
-  });
+  const before = await inTurn(ref, () =>
+    db.runTransaction(async (t) => {
+      const old = (await t.get(ref)).data();
+      const same = mine !== '' && old?.lock === hash(mine);
+      if (mine && !same) return null;
+      const was = old ? readSeat(old) : EMPTY_SEAT;
+      if (isTaken(was) && !same && body.force !== true) return null;
+      // A new tablet goes on where the old one was: the stars belong to the group.
+      const next: Seat = { ...EMPTY_SEAT, seat, best: was.best, extra: was.extra, seen: now, at: now };
+      t.set(ref, { ...next, lock: hash(key), said: saidBy(old) });
+      return was;
+    }),
+  );
   if (!before && mine) return no('This tablet is off the TV now. Another one plays, or the coach took it off.', 410);
   if (!before) return no('This group is on the TV already.', 409, { taken: true });
+  spendOnGroup(board.board);
   return NextResponse.json({ board: board.board, lineKey: board.lineKey, closes: board.closes, seat, key, best: before.best, extra: before.extra, now });
 }
 
@@ -238,58 +305,93 @@ async function join(db: Firestore, board: Board, group: GroupId, body: Body) {
 const saidBy = (data: Record<string, unknown> | undefined) => (typeof data?.said === 'number' ? data.said : 0);
 
 /** The device that speaks must be the one that plays for the group now. */
-async function seatOf(ref: DocumentReference, body: Body): Promise<(Seat & { said: number }) | NextResponse> {
+async function seatOf(board: Board, ref: DocumentReference, body: Body): Promise<(Seat & { said: number }) | NextResponse> {
+  if (over(board.board, 'reads')) return no('Enough for today.', 429, { rest: HOUR });
+  spend(board.board, 'reads');
   const data = (await ref.get()).data();
   if (!data?.seat) return no('The coach took this tablet off the TV.', 410, { gone: 'off' });
-  if (data.seat !== body.seat || data.lock !== hash(text(body.key, 60))) return no('Another tablet plays for this group now.', 410, { gone: 'taken' });
+  if (data.lock !== hash(text(body.key, 60))) return no('Another tablet plays for this group now.', 410, { gone: 'taken' });
+  // The same tablet, loaded twice in a hurry, and the first call came in last.
+  if (data.seat !== body.seat) return no('Come in again.', 410, { gone: 'again' });
   return { ...readSeat(data), said: saidBy(data) };
+}
+
+/** The tablets that send pictures through the database, and when they did it last. */
+const speakers = new Map<string, { board: string; at: number }>();
+function crowdOn(board: string, group: GroupId): Crowd {
+  const now = Date.now();
+  speakers.set(`${board} ${group}`, { board, at: now });
+  let here = 0;
+  speakers.forEach((s, who) => {
+    if (now - s.at > 700_000) speakers.delete(who);
+    else if (s.board === board) here++;
+  });
+  return { all: speakers.size, here, tvs: tvsOn(board) };
 }
 
 async function say(db: Firestore, board: Board, group: GroupId, body: Body) {
   const ref = groupRef(db, board, group);
-  const was = await seatOf(ref, body);
+  const was = await seatOf(board, ref, body);
   if (was instanceof NextResponse) return was;
   const now = Date.now();
   const left = body.left === true;
   if (!left && now - was.seen < 1500) return no('Not so fast.', 429, { rest: 3000 });
   const best = cleanBest(body.best);
   for (const [game, n] of Object.entries(was.best) as [GameId, number][]) best[game] = Math.max(n, best[game] ?? 0);
+  const pic = locked(body.pic, MOST_PIC);
+  // `slow`: a TV waits for pictures of this tablet and cannot get them directly.
+  const rest = body.slow === true ? restBetween(was.said, crowdOn(board.board, group)) : 8000;
   // New stars always get through, and there are only so many of them. Everything else has a daily limit.
   const stars = starsOf(best, 0) > starsOf(was.best, 0);
-  const rest = restBetween(was.said);
-  if (((was.said >= MOST_SAID && !left) || overBudget()) && !stars) return no('Enough for today.', 429, { rest });
-  const pic = text(body.pic, MOST_PIC);
+  const full = was.said >= MOST_SAID || over(board.board, 'writes', STOP_PICTURES) || over(board.board, 'reads', STOP_PICTURES);
+  if (full && !stars && !(left && !spent(board.board))) return no('Enough for today.', 429, { rest: 600_000 });
+  spendOnGroup(board.board);
   await ref.update({ ...cleanShow(body), best, news: cleanNews(body.news) ?? was.news, ...(pic ? { pic } : {}), seen: now, at: now, said: was.said + 1, left });
   return NextResponse.json({ ok: true, extra: was.extra, rest });
 }
 
 // ── The direct line ──────────────────────────────────────────────
 
-/** So many new TVs in ten minutes. Each of them wants a line to every tablet, and after a reload a TV is a new one. */
+/** So many new TVs in ten minutes, from one address. Each of them wants a line to every tablet, and after a reload a TV is a new one. */
 const MOST_TVS = 24;
-const tvs = new Map<string, Set<string>>();
+/** So often in ten minutes one TV may call one tablet. When no line opens, it calls about six times. */
+const MOST_CALLS = 30;
+/** The TVs of every board, and when each of them called last. One that reaches its tablets directly is quiet. */
+const tvs = new Map<string, Map<string, number>>();
+/** How many there are now that cannot reach a tablet: those call again and again. */
+const tvsOn = (board: string) => Array.from(tvs.get(board)?.values() ?? []).filter((at) => Date.now() - at < CALL_AGAIN * 1.5).length;
 
-async function link(db: Firestore, board: Board, group: GroupId, body: Body) {
-  if (overBudget()) return no('Enough for today.', 429);
+async function link(db: Firestore, board: Board, group: GroupId, body: Body, ip: string) {
   // `slow`: this TV cannot be reached directly. The tablet then also sends a picture now and then through the database.
   const viewer = text(body.viewer, 24);
   const seat = text(body.seat, 24);
-  if (!/^[\w-]{4,24}$/.test(viewer) || !seat) return no('Bad request', 400);
+  if (!/^[\w-]{4,24}$/.test(viewer) || !/^[\w-]{4,24}$/.test(seat)) return no('Bad request', 400);
+  if (spent(board.board)) return no('Enough for today.', 429);
   if (tvs.size > 200) tvs.clear();
-  const here = tvs.get(board.board) ?? new Set<string>();
-  // One that got in stays in, however many come after it.
-  if (!here.has(viewer) && tooMany(`tvs ${board.board}`, MOST_TVS, 600_000)) return no('This board is on many TVs already.', 429);
-  tvs.set(board.board, here.add(viewer));
+  const here = tvs.get(board.board) ?? new Map<string, number>();
+  // One that got in stays in, however many come after it. (The brakes count each address for itself: a stranger with the number uses up his own.)
+  if (!here.has(viewer) && tooMany(`tvs ${board.board} ${ip}`, MOST_TVS, 600_000)) return no('This board is on many TVs already.', 429);
+  tvs.set(board.board, here);
   const n = typeof body.n === 'number' && Number.isFinite(body.n) ? body.n : 0;
   const ref = boardRef(db, board.board).collection('links').doc(`${viewer}-${group}`);
-  const call = text(body.call, 12_000);
-  const answer = text(body.answer, 12_000);
+  const call = locked(body.call, 12_000);
+  const answer = locked(body.answer, 12_000);
   if (answer) {
+    if (!here.has(viewer)) here.set(viewer, Date.now());
     // Only the tablet of the group can answer for it.
-    const mine = await seatOf(groupRef(db, board, group), body);
+    const mine = await seatOf(board, groupRef(db, board, group), body);
     if (mine instanceof NextResponse) return mine;
+    // The TV reads it, and so does the tablet itself.
+    spend(board.board, 'writes');
+    spend(board.board, 'reads', 2);
     await ref.update({ answer, answered: n });
-  } else await ref.set({ viewer, group, seat, n, call, answer: '', answered: 0, slow: body.slow === true ? Date.now() : 0 });
+    return NextResponse.json({ ok: true });
+  }
+  if (tooMany(`call ${board.board} ${viewer} ${group} ${ip}`, MOST_CALLS, 600_000)) return no('Not so often.', 429);
+  here.set(viewer, Date.now());
+  spend(board.board, 'writes');
+  spend(board.board, 'reads', 2);
+  await ref.set({ viewer, group, seat, n, call, answer: '', answered: 0, slow: body.slow === true ? Date.now() : 0 });
   return NextResponse.json({ ok: true });
 }
 
@@ -316,17 +418,17 @@ async function mayLead(db: Firestore, board: Board, body: Body, req: Request): P
 
 /** Stars by hand: for paper games, robots and good teamwork. Also puts a group without a tablet on the TV (add 0). */
 async function stars(db: Firestore, board: Board, group: GroupId, add: unknown) {
-  if (overBudget()) return no('Enough for today.', 429);
   const more = typeof add === 'number' && Number.isInteger(add) && Math.abs(add) <= MOST_STARS ? add : 0;
   const ref = groupRef(db, board, group);
   const now = Date.now();
-  await db.runTransaction(async (t) => {
-    const old = (await t.get(ref)).data();
-    const { best, extra } = old ? readSeat(old) : EMPTY_SEAT;
-    if (!old) t.set(ref, { ...EMPTY_SEAT, extra: byHand(best, extra, more), seen: now, at: now });
-    else t.update(ref, { extra: byHand(best, extra, more), at: now });
-  });
-  return NextResponse.json({ ok: true });
+  await inTurn(ref, () =>
+    db.runTransaction(async (t) => {
+      const old = (await t.get(ref)).data();
+      const { best, extra } = old ? readSeat(old) : EMPTY_SEAT;
+      if (!old) t.set(ref, { ...EMPTY_SEAT, extra: byHand(best, extra, more), seen: now, at: now });
+      else t.update(ref, { extra: byHand(best, extra, more), at: now });
+    }),
+  );
 }
 
 /** Take the tablet away. The group keeps its stars, and another tablet can go on. */
@@ -335,22 +437,28 @@ const free = (db: Firestore, board: Board, group: GroupId) => groupRef(db, board
 /** What everybody asks for, from one address or another. */
 async function answer(db: Firestore, body: Body, ip: string, req: Request): Promise<NextResponse> {
   if (body.op === 'open') return open(db, ip);
-  const board = await findBoard(db, body.code, ip);
+  if (body.op === 'look' && askedALot(ip)) return no('Too many calls. Wait a minute.', 429);
+  const board = await findBoard(db, body.code, ip, body.op === 'look');
   if (board instanceof NextResponse) return board;
-  if (body.op === 'look') return look(db, board);
+  if (body.op === 'look') return look(db, board, ip);
 
   const group = groupById(body.group)?.id;
   if (group && body.op === 'join') return join(db, board, group, body);
   if (group && body.op === 'say') return say(db, board, group, body);
-  if (group && body.op === 'link') return link(db, board, group, body);
+  if (group && body.op === 'link') return link(db, board, group, body, ip);
 
   if (body.op === 'stars' || body.op === 'free' || body.op === 'drop' || body.op === 'close') {
     if (!(await mayLead(db, board, body, req))) return no('Only the TV that started the board can do this, or a coach who is signed in.', 403);
     if (body.op === 'close') await erase(db, String(body.code), board.board);
     else if (!group) return no('Bad request', 400);
-    else if (body.op === 'free') await free(db, board, group);
     else if (body.op === 'drop') await groupRef(db, board, group).delete();
-    else return stars(db, board, group, body.add);
+    else if (spent(board.board)) return no('Enough for today.', 429);
+    else {
+      spend(board.board, 'reads');
+      spendOnGroup(board.board);
+      if (body.op === 'free') await free(db, board, group);
+      else await stars(db, board, group, body.add);
+    }
     return NextResponse.json({ ok: true });
   }
   return no('Bad request', 400);
@@ -391,19 +499,22 @@ export async function GET(req: Request) {
   const field = searchParams.get('field') === 'viewer' ? 'viewer' : 'seat';
   const is = searchParams.get('is');
   const since = Number(searchParams.get('since')) || 0;
-  if ((what !== 'groups' && what !== 'links') || tooMany(`read ${ip}`, 200)) return no('Bad request', 400);
-  if (restUntil > Date.now() || overRead()) return no('The TV needs a minute. Try again.', 503);
+  // Calls are for one device: nobody needs all of them.
+  if (what !== 'groups' && !(what === 'links' && is)) return no('Bad request', 400);
+  if (askedALot(ip)) return no('Too many calls. Wait a minute.', 429);
+  if (restUntil > Date.now()) return no('The TV needs a minute. Try again.', 503);
   try {
     const db = connect();
     return await soon(
       (async () => {
         const board = await findBoard(db, searchParams.get('code'), ip);
         if (board instanceof NextResponse) return board;
+        if (over(board.board, 'reads')) return no('The TV is full for today.', 429);
         const all = boardRef(db, board.board).collection(what);
         const now = Date.now();
         // One field for each question, so the database needs no index for it.
-        const found = await (is ? all.where(field, '==', is) : since ? all.where('at', '>', since) : all).limit(80).get();
-        overRead(Math.max(1, found.size));
+        const found = await (is ? all.where(field, '==', is) : since ? all.where('at', '>', since) : all).limit(40).get();
+        handOut(board.board, ip, found.size);
         return NextResponse.json({ docs: found.docs.map((d) => ({ id: d.id, data: d.data() })), now });
       })(),
     );

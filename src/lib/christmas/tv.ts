@@ -52,6 +52,25 @@ export function starsOf(best: Best, extra: number): number {
 /** What the coach gave, after another tap. A group never owes stars, or nobody would see the next one that it gets. */
 export const byHand = (best: Best, extra: number, add: number) => Math.max(0 - starsOf(best, 0), Math.min(999, extra + add));
 
+/** The levels that a group has done, in the games where every new one is a star. */
+export type Levels = Partial<Record<GameId, string[]>>;
+
+/** A result goes into `best`: a number of stars, or the name of a level. Returns how many new stars it brings. */
+export function addResult(best: Best, levels: Levels, game: GameId, result: number | string): number {
+  const had = best[game] ?? 0;
+  let stars = result;
+  if (typeof stars === 'string') {
+    // Stars from another tablet of this group count as levels that nobody knows any more.
+    const done = (levels[game] ??= Array.from({ length: had }, (_, i) => `${i}?`));
+    if (!done.includes(stars)) done.push(stars);
+    stars = done.length;
+  }
+  stars = Math.min(mostStars(game), stars);
+  if (stars <= had) return 0;
+  best[game] = stars;
+  return stars - had;
+}
+
 type Steps = readonly [number, number, number];
 
 /** How many of these steps were reached: `steps(12, [5, 10, 20])` is 2. */
@@ -158,10 +177,10 @@ const isGame = (v: unknown): v is GameId => GAMES.some((g) => g.id === v);
 /** The words of everything that the games say (`useStatus`, `useAward`). A test reads the games and finds new ones. */
 const WORDS = new Set(
   (
-    'a act all and are back bear bell bells best big bow bravo cake can candle cards carrot caught cleared coal cookie corner decoration decorations deliveries draw drew everybody far finished first forward found freely ' +
-    'gallop get guess guessed had heart hit home house hung in is it jingle joy level light lights line lines lit lock locks lollipop long loops marks maze medium milk moon moves music new ode of on open opened or over ' +
-    'pairs penguin pick played playing points present presents question questions quiz race races ran reindeer right road robot round santa shining small snap snowball snowballs snowflake snowman snowy so solved song spin ' +
-    'spot square stacked stairs star steps streets sweet the times to together train tree turn twelve two up village wants way whole who with workshop your zigzag'
+    'a act all and are back bear bell bells best big bow bravo cake can candle cards carrot cleared coal cookie corner decoration decorations deliveries draw drew everybody far finished first forward found freely ' +
+    'gallop get guess had heart hit home house hung in is it jingle joy level light lights line lines lit lock locks lollipop long loops marks maze medium milk moon moves music new ode of on open opened or over ' +
+    'pairs penguin pick played playing point points present presents question questions quiz race races ran reindeer right road robot round santa scored shining small snap snowball snowballs snowflake snowman snowy so solved song spin ' +
+    'spot square stacked stairs star steps stop streets sweet the times to together train tree turn twelve two up village wants way whole who with workshop your zigzag'
   ).split(' '),
 );
 /** Only words of our own games come on the TV. A tablet is in the hands of a child, and what it sends can be anything. */
@@ -210,18 +229,45 @@ export function readSeat(v: Record<string, unknown>): Seat {
 }
 
 /**
- * How often one group may write to the database in a day. The free plan has a
- * daily limit for the whole academy, and every write is also read by every TV.
- * With a direct line to the TV, a group needs only a few.
+ * What the TV may use in a day. The free plan allows 20,000 writes and 50,000
+ * reads, and the whole academy lives on it.
  */
+export const BUDGET = { writes: 12_000, reads: 30_000 } as const;
+/** One board never gets all of it: whoever plays tricks with one number does not stop the others. */
+export const ONE_BOARD = 0.75;
+/**
+ * Pictures through the database are spread over the day so that they need this
+ * part of it. At `STOP_PICTURES` they end: tablets still have to come in, and
+ * stars have to arrive.
+ */
+export const FOR_PICTURES = 0.6;
+export const STOP_PICTURES = 0.8;
+const CAMP_DAY = 5 * 3_600_000;
+/** A TV that reaches no tablet directly calls again after a few seconds, then minutes, and then so often. */
+export const CALL_AGAIN = 20 * 60_000;
+
+/** How often one group may write to the database in a day. With a direct line to the TV it needs only a few. */
 export const MOST_SAID = 600;
 
-/** Milliseconds until a group may write again: longer, the more it wrote. Together enough for a camp day. */
-export function restBetween(said: number): number {
-  if (said < 150) return 8_000;
-  if (said < 300) return 15_000;
-  if (said < 450) return 30_000;
-  return said < MOST_SAID ? 60_000 : 600_000;
+/** Who sends pictures through the database now: groups in the whole camp, groups on this board, and TVs that look at this board. */
+export interface Crowd {
+  all: number;
+  here: number;
+  tvs: number;
+}
+
+/**
+ * Milliseconds until a group may send its next picture through the database:
+ * longer, the more it sent. And when the Wi-Fi of the whole camp keeps devices
+ * apart, all of them share what there is, so that it lasts until the evening.
+ * The server reads once before every write, and then every TV reads.
+ */
+export function restBetween(said: number, crowd: Crowd): number {
+  if (said >= MOST_SAID) return 600_000;
+  const own = said < 150 ? 8_000 : said < 300 ? 15_000 : said < 450 ? 30_000 : 60_000;
+  const pictures = FOR_PICTURES * Math.min(BUDGET.writes, BUDGET.reads / (1 + Math.max(1, crowd.tvs)));
+  const share = Math.round((Math.max(crowd.all, crowd.here / ONE_BOARD) * CAMP_DAY) / pictures);
+  return Math.max(own, Math.min(150_000, share));
 }
 
 /** The code on the TV: so many digits, never with a zero in front. Four would be easy to guess in a day. */
@@ -233,6 +279,7 @@ export const digits = (typed: string) => typed.replace(/[\u0660-\u0669\u06F0-\u0
 /** For the coach, when a tablet and a TV cannot reach each other directly. */
 export const SLOW_TIPS: readonly string[] = [
   'Are both in the same Wi-Fi? A guest Wi-Fi often keeps devices apart.',
+  'Did the browser ask about devices on your local network? The answer must be Allow. After Block: tap the sign left of the address and allow it there.',
   'Android with Chrome: Settings, Apps, Chrome, Permissions, allow “Nearby devices”.',
   'iPad: use Safari, or allow Chrome in Settings, Privacy & Security, Local Network.',
   'Still slow? Connect the TV and the tablets to the hotspot of one phone.',

@@ -2,6 +2,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { TAGS, allowed, isPicture } from '@/components/christmas/tv/guard';
+import { pack, unpack } from '@/components/christmas/tv/line';
+import { FLAKE_TURNS } from '@/lib/christmas/flake';
 import { MAZE_LEVELS } from '@/lib/christmas/maze';
 import { PICTURES } from '@/lib/christmas/pictures';
 import { LEVELS } from '@/lib/christmas/reindeer';
@@ -69,7 +71,7 @@ describe('Pictures from a tablet', () => {
   });
 
   it('no script, no address, no strobe', () => {
-    for (const bad of ['script', 'style', 'iframe', 'object', 'animate', 'set', 'foreignObject', 'image', 'video', 'link', 'meta', 'marquee']) expect(TAGS.has(bad), bad).toBe(false);
+    for (const bad of ['script', 'style', 'iframe', 'object', 'animate', 'set', 'foreignObject', 'image', 'video', 'link', 'meta', 'marquee', 'pattern', 'mask', 'clipPath', 'filter', 'symbol']) expect(TAGS.has(bad), bad).toBe(false);
     expect(allowed('div', 'onclick', 'x()')).toBeNull();
     expect(allowed('a', 'href', 'https://example.com')).toBeNull();
     expect(allowed('a', 'xlink:href', 'javascript:x()')).toBeNull();
@@ -78,16 +80,66 @@ describe('Pictures from a tablet', () => {
     expect(allowed('img', 'src', 'data:image/svg+xml;base64,AAAA')).toBeNull();
     expect(allowed('img', 'src', 'data:image/jpeg;base64,AAAA')).toBe('data:image/jpeg;base64,AAAA');
     expect(allowed('div', 'style', 'width: 5px; background: url(//x); animation: a 0.1s infinite; animation-duration: 0.1s; color: red')).toBe('width: 5px; color: red');
+    expect(allowed('div', 'style', 'filter: blur(90px); background-image: image-set("a.png" 1x); height: 1px')).toBe(' height: 1px');
+    expect(allowed('p', 'style', `text-shadow: 0 0 200px red; box-shadow: ${Array(300).fill('inset 0 0 200px red').join(', ')}; color: red`)).toBe(' color: red');
+    // The pairs that a team has found, in Elf Memory.
+    expect(allowed('div', 'style', 'box-shadow: rgb(215, 38, 61) 0px 0px 0px 6px inset;')).toBe('box-shadow: rgb(215, 38, 61) 0px 0px 0px 6px inset;');
+    expect(allowed('rect', 'fill', 'url(#a)')).toBeNull();
+    // Older iPads write a gradient like this.
+    expect(allowed('div', 'style', 'background-image: linear-gradient(red, white)')).toBe('background-image: linear-gradient(red, white)');
     expect(allowed('span', 'style', 'left: 5%; animation-delay: -3s; animation-duration: 14s')).toBe('left: 5%; animation-delay: -3s; animation-duration: 14s');
   });
 
+  const picture = (page: unknown) => ({ w: 800, h: 600, y: 0, view: [0, 0, 800, 600], html: {}, body: { class: 'x' }, page });
+
+  it('a snowflake with many long lines reaches the TV', async () => {
+    /** The page as SnowflakeMaker draws it: every line once, and eleven copies. */
+    const flake = (lines: number, points: number) => {
+      let n = 1;
+      const d = `M${Array.from({ length: points }, (_, i) => `${(i * 7.3) % 300} ${(i * 3.1) % 300}`).join('L')}`;
+      return picture([
+        [
+          n++,
+          'svg',
+          {},
+          Array.from({ length: lines }, (_, i) => [
+            n++,
+            'g',
+            { stroke: '#FFFFFF', 'stroke-width': '4' },
+            [[n++, 'path', { id: `:r${i}:`, d }, []], ...FLAKE_TURNS.slice(1).map((transform) => [n++, 'use', { href: `#:r${i}:`, transform }, []])],
+          ]),
+        ],
+      ]);
+    };
+    for (const p of [flake(100, 200), flake(900, 1)]) {
+      expect(isPicture(p)).toBe(true);
+      expect(isPicture(JSON.parse(await unpack(await pack(JSON.stringify(p)))))).toBe(true);
+    }
+  });
+
+  it('copies of copies are refused: with ten of them one in the other, the TV would draw for hours', () => {
+    const line = (id: string) => [`${id}`.length + 100, 'path', { id, d: 'M0 0L9 9' }, []];
+    const copy = (n: number, href: string) => [n, 'use', { href }, []];
+    expect(isPicture(picture([line('a'), copy(1, '#a')]))).toBe(true);
+    // Something with a copy in it, something that nobody knows, and a name that means two things.
+    expect(isPicture(picture([line('a'), [2, 'g', { id: 'bb' }, [copy(1, '#a')]], copy(3, '#bb')]))).toBe(false);
+    expect(isPicture(picture([copy(1, '#a'), line('a')]))).toBe(false);
+    expect(isPicture(picture([[2, 'g', { id: 'a' }, [[3, 'path', {}, []]]], line('a'), copy(1, '#a')]))).toBe(false);
+    expect(isPicture(picture([[2, 'g', { id: 'a' }, []], line('%61'), copy(1, '#%61')]))).toBe(false);
+    expect(isPicture(picture([[2, 'use', { 'xlink:href': '#a' }, []]]))).toBe(false);
+    // One endless line, copied thousands of times.
+    const long = [1, 'path', { id: 'x', d: 'M0 0'.repeat(50_000) }, []];
+    expect(isPicture(picture([long, ...Array.from({ length: 500 }, (_, i) => copy(i + 2, '#x'))]))).toBe(false);
+  });
+
   it('a picture that would break the TV is refused', () => {
-    const picture = (page: unknown) => ({ w: 800, h: 600, y: 0, view: [0, 0, 800, 600], html: {}, body: { class: 'x' }, page });
     const deep = (n: number): unknown => (n === 0 ? 'end' : [n, 'div', {}, [deep(n - 1)]]);
     expect(isPicture(picture([[1, 'div', {}, ['Hello', [2, 'p', { class: 'a' }, []]]]]))).toBe(true);
     expect(isPicture(picture([deep(30)]))).toBe(true);
     expect(isPicture(picture([deep(3000)]))).toBe(false);
-    expect(isPicture(picture(Array.from({ length: 7000 }, (_, i) => [i, 'p', {}, []])))).toBe(false);
+    expect(isPicture(picture(Array.from({ length: 13_000 }, (_, i) => [i, 'p', {}, []])))).toBe(false);
+    expect(isPicture(picture([[1, 'p', {}, Array.from({ length: 13_000 }, () => 'a')]]))).toBe(false);
+    expect(isPicture(picture([[1, 'p', Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`data-${i}`, ''])), []]]))).toBe(false);
     expect(isPicture(picture([[1, 'p', {}, []], [1, 'p', {}, []]]))).toBe(false);
     expect(isPicture(picture([[1, 'p', { style: 5 }, []]]))).toBe(false);
     for (const bad of [null, 5, 'x', [], {}, { ...picture([]), w: -1 }, { ...picture([]), view: [0, 0, 1] }]) expect(isPicture(bad)).toBe(false);

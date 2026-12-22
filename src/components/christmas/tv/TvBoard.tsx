@@ -55,6 +55,10 @@ function store(s: Saved | null): void {
 }
 
 const RING = 'focus:outline-none focus-visible:ring-4 focus-visible:ring-white';
+/** Narrower than this it is a phone. */
+const PHONE = 640;
+/** Back to the board after it. */
+const SIGN_IN = '/login?next=/christmas/tv';
 /** Everything on the board is measured in the size of the TV, so it looks the same on a small and on a huge one. */
 const TV_SIZE = { fontSize: 'max(9px, calc(0.55vw + 0.65vh))' };
 /** Nobody has to be reminded to come after this time. */
@@ -90,6 +94,8 @@ function Door({ onOpen }: { onOpen(s: Saved): void }) {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
+  /** Nobody watches the groups on a phone: there this page is for giving stars. */
+  const phone = window.innerWidth < PHONE;
 
   const go = async (work: () => Promise<Saved>) => {
     // A big screen is a TV. The browser allows this only right after the click.
@@ -119,13 +125,16 @@ function Door({ onOpen }: { onOpen(s: Saved): void }) {
       <div>
         <p className="font-festive text-lg font-medium text-white/85">RoboHolic Christmas Camp</p>
         <h1 className="font-festive text-5xl font-bold sm:text-7xl">Live TV</h1>
-        <p className="mx-auto mt-4 max-w-xl text-lg text-white/90">Open this page on the TV of your section. The screen, the results and the stars of every group appear on it, live.</p>
+        <p className="mx-auto mt-4 max-w-xl text-lg text-white/90">
+          {phone ? 'Give stars from your phone, from anywhere in the room.' : 'Open this page on the TV of your section. The screen, the results and the stars of every group appear on it, live.'}
+        </p>
       </div>
-      <div>
-        <Button size="big" onClick={() => void start()} disabled={busy}>
-          Start on this TV
+      <div className={phone ? 'order-last' : ''}>
+        {phone && <p className="mb-3 text-white/85">No TV has a number yet?</p>}
+        <Button look={phone ? 'plain' : 'gold'} size={phone ? 'normal' : 'big'} onClick={() => void start()} disabled={busy}>
+          {phone ? 'Start a new board' : 'Start on this TV'}
         </Button>
-        <p className="mt-3 text-white/85">For the groups of this room.</p>
+        <p className="mt-3 text-white/85">{phone ? 'Then type its number on every TV.' : 'For the groups of this room.'}</p>
       </div>
       <form
         className="flex w-full max-w-xl flex-col items-center gap-3 rounded-3xl bg-white/10 p-6 ring-1 ring-inset ring-white/20"
@@ -135,7 +144,13 @@ function Door({ onOpen }: { onOpen(s: Saved): void }) {
         }}
       >
         <label htmlFor="tv-code" className="text-lg text-white">
-          <strong>All groups on every TV?</strong> Start on one TV and type its number here on the others.
+          {phone ? (
+            <strong>Which number is on the TV?</strong>
+          ) : (
+            <>
+              <strong>All groups on every TV?</strong> Start on one TV and type its number here on the others.
+            </>
+          )}
         </label>
         <div className="flex flex-wrap justify-center gap-3">
           <input
@@ -147,15 +162,21 @@ function Door({ onOpen }: { onOpen(s: Saved): void }) {
             className="w-52 rounded-2xl border-0 bg-white px-4 py-2 text-center font-festive text-3xl font-bold tracking-[0.2em] text-xmas-ink focus:outline-none focus:ring-4 focus:ring-xmas-gold"
           />
           <Button type="submit" look="plain" disabled={busy || !isCode(code)}>
-            Show the same
+            {phone ? 'Go on' : 'Show the same'}
           </Button>
         </div>
         <p className="text-white/85">
-          <strong>On your phone</strong> the same number lets you give stars from anywhere. Coaches{' '}
-          <Link href="/login" className={`rounded underline underline-offset-4 ${RING}`}>
+          {phone ? (
+            'Coaches '
+          ) : (
+            <>
+              <strong>On your phone</strong> the same number lets you give stars from anywhere. Coaches{' '}
+            </>
+          )}
+          <Link href={SIGN_IN} className={`rounded underline underline-offset-4 ${RING}`}>
             sign in
           </Link>{' '}
-          there first.
+          {phone ? 'first.' : 'there first.'}
         </p>
       </form>
       <p role="alert" className="min-h-[1.5rem] text-lg font-semibold text-[#FFD9DF]">
@@ -275,7 +296,7 @@ function Screen({ wall, group, cover, children }: { wall: Wall; group: Group; co
 /** The size of the letters over and under the picture, for so many tiles. */
 const lettersFor = (tiles: number) => (tiles <= 2 ? [2.7, 2.1] : tiles <= 4 ? [2.3, 1.9] : tiles <= 6 ? [2, 1.6] : [1.8, 1.4]);
 
-function Tile({ wall, view, crown, cheer, tiles, now, onPick }: { wall: Wall; view: View; crown: boolean; cheer: boolean; tiles: number; now: number; onPick(): void }) {
+function Tile({ wall, view, winner, cheer, tiles, now, onPick }: { wall: Wall; view: View; winner: boolean; cheer: boolean; tiles: number; now: number; onPick(): void }) {
   const group = groupById(view.id)!;
   const game = view.game ? gameById(view.game) : undefined;
   const away = view.seat === '';
@@ -303,7 +324,8 @@ function Tile({ wall, view, crown, cheer, tiles, now, onPick }: { wall: Wall; vi
       <div className="flex items-center gap-[0.4em] px-[0.5em] pb-[0.2em] font-festive font-bold leading-tight" style={{ fontSize: `${head}em`, background: group.colour, color: group.ink }}>
         <span aria-hidden="true">{group.emoji}</span>
         <span className="min-w-0 flex-1 truncate text-[0.85em]">{group.name}</span>
-        {crown && <span aria-hidden="true">👑</span>}
+        {/* Not a crown: that would say who is first. */}
+        {winner && <span aria-hidden="true">🎉</span>}
         <span className="whitespace-nowrap tabular-nums">
           <span aria-hidden="true">⭐</span> {view.stars}
         </span>
@@ -342,13 +364,17 @@ function PhoneList({ views, mayLead, onStar }: { views: readonly View[]; mayLead
     <div className="flex-1 overflow-y-auto px-3 pb-4 text-base">
       {!mayLead && (
         <p className="mb-3 rounded-2xl bg-white/10 p-3">
-          <Link href="/login" className={`rounded font-semibold underline underline-offset-4 ${RING}`}>
+          <Link href={SIGN_IN} className={`rounded font-semibold underline underline-offset-4 ${RING}`}>
             Sign in as a coach
           </Link>{' '}
           to give stars from here.
         </p>
       )}
-      {views.length === 0 && <p className="p-3 text-lg">No group is on the TV yet.</p>}
+      {views.length === 0 && (
+        <p className="p-3 text-lg">
+          No group is here yet. On every TV open <strong className="whitespace-nowrap">{window.location.host}/christmas/tv</strong> and type the number above. On the tablets press “Show us on the TV”.
+        </p>
+      )}
       <ul className="space-y-2">
         {views.map((v) => {
           const g = groupById(v.id)!;
@@ -359,7 +385,8 @@ function PhoneList({ views, mayLead, onStar }: { views: readonly View[]; mayLead
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-festive text-xl font-bold leading-tight">{g.name}</span>
-                <span className="block truncate text-sm">{v.left ? 'Back soon' : (v.line || (v.game && gameById(v.game)?.title)) ?? ''}</span>
+                {/* Not its game: a phone hears of it only when there is a new star. */}
+                {v.left && <span className="block truncate text-sm">Back soon</span>}
               </span>
               {mayLead && (
                 <button type="button" aria-label={`Take a star from ${g.name}`} onClick={() => onStar(v.id, -1)} className={`flex h-12 w-12 items-center justify-center rounded-2xl bg-black/15 ${RING}`}>
@@ -382,43 +409,70 @@ function PhoneList({ views, mayLead, onStar }: { views: readonly View[]; mayLead
 
 // ── The end of the day ───────────────────────────────────────────
 
+/** Counts up to `goal` with a tick for every step, so that the whole room can count along. It takes two or three seconds. */
+function useCount(goal: number): number {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    if (count >= goal) return;
+    const timer = window.setTimeout(
+      () => {
+        setCount(Math.min(goal, count + Math.ceil(goal / 20)));
+        sfx.tick();
+      },
+      Math.max(90, Math.min(300, 2400 / goal)),
+    );
+    return () => window.clearTimeout(timer);
+  }, [count, goal]);
+  return count;
+}
+
 /** One group after the other, without places, and then all of them together. */
 function FinalShow({ views, onClose }: { views: readonly View[]; onClose(): void }) {
   const [list] = useState(views);
   const [n, setN] = useState(0);
-  const last = n >= list.length;
+  const next = useCallback(() => setN((k) => k + 1), []);
+  return <FinalPage key={n} n={n} list={list} onNext={next} onClose={onClose} />;
+}
+
+function FinalPage({ n, list, onNext, onClose }: { n: number; list: readonly View[]; onNext(): void; onClose(): void }) {
+  /** None: the last page, with all of them. */
+  const view = n < list.length ? list[n] : null;
+  const group = view && groupById(view.id)!;
+  const goal = view ? view.stars : list.reduce((sum, v) => sum + v.stars, 0);
+  const count = useCount(goal);
+  const there = count === goal;
   useEffect(() => {
+    if (!there) return;
     sfx.win();
-    const view = list[n];
-    const voice = window.setTimeout(() => speak(view ? `Team ${groupById(view.id)!.name}! ${starText(view.stars)}!` : 'Merry Christmas, everybody!'), 900);
-    const next = view ? window.setTimeout(() => setN(n + 1), 4500) : 0;
+    // Nobody hears a zero in front of all the others.
+    const voice = window.setTimeout(() => speak(view ? `Team ${groupById(view.id)!.name}! ${view.stars > 0 ? starText(view.stars) : 'Bravo'}!` : 'Merry Christmas, everybody!'), 900);
+    const timer = view ? window.setTimeout(onNext, 4500) : 0;
     return () => {
       window.clearTimeout(voice);
-      window.clearTimeout(next);
+      window.clearTimeout(timer);
     };
-  }, [n, list]);
-  const group = last ? null : groupById(list[n].id)!;
+  }, [there, view, onNext]);
   return (
     <div className="fixed left-0 top-0 z-50 flex h-full w-full flex-col bg-gradient-to-b from-xmas-night to-xmas-dusk p-[1.5em]" style={{ ...TV_SIZE, ...(group && { background: group.colour, color: group.ink }) }}>
       <Snowfall />
       {group ? (
-        <Fit key={n} wide={20} high={12} className="xmas-pop relative flex-1">
+        <Fit wide={20} high={12} className="xmas-pop relative flex-1">
           <span aria-hidden="true" className="text-[6em] leading-none">
             {group.emoji}
           </span>
           <span className="mt-[0.2em] font-festive text-[2em] font-bold leading-none">Team {group.name}</span>
-          <span className="mt-[0.25em] font-festive text-[2em] font-bold leading-none">⭐ {list[n].stars}</span>
+          <span className="mt-[0.25em] font-festive text-[2em] font-bold leading-none">{goal > 0 ? `⭐ ${count}` : 'Bravo! 👏'}</span>
         </Fit>
       ) : (
         <Fit wide={32} high={18} className="relative flex-1">
           <span className="font-festive text-[1.6em] font-semibold leading-none">Together you have</span>
-          <span className="mt-[0.1em] font-festive text-[4.6em] font-bold leading-none text-xmas-gold">⭐ {list.reduce((sum, v) => sum + v.stars, 0)}</span>
+          <span className="mt-[0.1em] font-festive text-[4.6em] font-bold leading-none text-xmas-gold">⭐ {count}</span>
           <span className="mt-[1em] flex max-w-[31em] flex-wrap justify-center gap-[0.5em]">
             {list.map((v) => {
               const g = groupById(v.id)!;
               return (
                 <span key={v.id} className="rounded-[0.5em] px-[0.6em] py-[0.25em] font-festive text-[1.1em] font-bold" style={{ background: g.colour, color: g.ink }}>
-                  {g.emoji} {v.stars}
+                  {g.emoji} {v.stars || ''}
                 </span>
               );
             })}
@@ -426,7 +480,7 @@ function FinalShow({ views, onClose }: { views: readonly View[]; onClose(): void
           <span className="mt-[0.7em] font-festive text-[1.6em] font-semibold">Merry Christmas! 🎄</span>
         </Fit>
       )}
-      <Confetti burst={n + 1} />
+      <Confetti burst={there ? n + 1 : 0} />
       <button type="button" onClick={onClose} className={`relative self-center rounded-xl bg-black/25 px-5 py-2 text-base font-semibold hover:bg-black/40 ${RING}`} style={{ color: '#FFFFFF' }}>
         Back to the groups
       </button>
@@ -441,10 +495,18 @@ interface Item extends News {
   group: Group;
 }
 
+/** Big news for the middle of the TV. Without a group it is about everybody. */
+type Banner = Item | { key: string; text: string; group: null };
+
+/** At so many stars together the whole room has a party: that way nobody has to lose for it. */
+const PARTIES = [10, 25, 50, 75, 100, 150, 200, 300, 400, 500, 750, 1000];
+/** So many wait for their turn, each of them for four seconds. */
+const MOST_BANNERS = 12;
+
 const fromCoach = (i: Item) => i.text.includes('coach');
 /** Several stars from the coach, one after the other, are one piece of news. */
-function together(before: Item | undefined, item: Item): Item | null {
-  if (!before || before.group.id !== item.group.id || !fromCoach(before) || !fromCoach(item)) return null;
+function together(before: Banner | undefined, item: Item): Item | null {
+  if (!before?.group || before.group.id !== item.group.id || !fromCoach(before) || !fromCoach(item)) return null;
   const stars = before.stars + item.stars;
   return { ...before, stars, text: `got ${stars} stars from the coach` };
 }
@@ -457,10 +519,10 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
   const [panel, setPanel] = useState<'add' | 'games' | 'close' | 'show' | null>(null);
   const [items, setItems] = useState<Item[]>([]);
   /** Big news wait here for their moment in the middle of the TV. */
-  const [banners, setBanners] = useState<Item[]>([]);
+  const [banners, setBanners] = useState<Banner[]>([]);
   const [parties, setParties] = useState(0);
-  /** The group that won the last star. The crown wanders, so everybody can have it. */
-  const [crown, setCrown] = useState<GroupId | null>(null);
+  /** The group that won the last star. */
+  const [winner, setWinner] = useState<GroupId | null>(null);
   /** The group that has just come. */
   const [guest, setGuest] = useState<GroupId | null>(null);
   /** The way to join has a tile of its own, until everybody is here. */
@@ -491,11 +553,11 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
           return one ? [one, ...all.slice(1)] : [item, ...all].slice(0, 6);
         });
         if (news.stars === 0) return;
-        setCrown(id);
+        setWinner(id);
         setBanners((all) => {
           // The first one is on the screen already.
           const one = all.length > 1 ? together(all[all.length - 1], item) : null;
-          return one ? [...all.slice(0, -1), one] : [...all, item].slice(-4);
+          return one ? [...all.slice(0, -1), one] : [...all, item].slice(0, MOST_BANNERS);
         });
       },
     });
@@ -511,7 +573,7 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
     if (quietly) return setBanners([]);
     setParties((p) => p + 1);
     sfx.win();
-    const voice = window.setTimeout(() => speak(`Team ${banner.group.name}! ${banner.stars === 1 ? 'A new star!' : `${banner.stars} new stars!`}`), 900);
+    const voice = window.setTimeout(() => speak(banner.group ? `Team ${banner.group.name}! ${banner.stars === 1 ? 'A new star!' : `${banner.stars} new stars!`}` : banner.text), 900);
     const timer = window.setTimeout(() => setBanners((all) => all.slice(1)), 4200);
     return () => {
       window.clearTimeout(voice);
@@ -522,7 +584,7 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
   useEffect(() => {
     const tick = window.setInterval(() => setNow(Date.now()), 15_000);
     const look = () => setFull(document.fullscreenElement !== null);
-    const turn = () => setShape(window.innerWidth < 640 ? 'phone' : window.innerHeight > window.innerWidth ? 'tall' : 'wide');
+    const turn = () => setShape(window.innerWidth < PHONE ? 'phone' : window.innerHeight > window.innerWidth ? 'tall' : 'wide');
     turn();
     window.addEventListener('resize', turn);
     document.addEventListener('fullscreenchange', look);
@@ -535,9 +597,18 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
   useEffect(() => {
     if (isOver(at)) onEnd();
   }, [now, at, onEnd]);
+  useEffect(() => {
+    if (!panel) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPanel(null);
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [panel]);
 
-  // Another TV may have finished the board: then there is nothing to wait for.
+  // Another TV may have finished the board: then there is nothing to wait for. Without groups nothing else would tell it.
   const empty = views !== null && views.length === 0;
+  const minute = empty ? Math.floor(now / 60_000) : 0;
   useEffect(() => {
     let over = false;
     ask('look', { code: at.code }).catch((e: unknown) => {
@@ -546,10 +617,11 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
     return () => {
       over = true;
     };
-  }, [at.code, empty, onEnd]);
+  }, [at.code, empty, minute, onEnd]);
 
   const shown = useMemo(() => (views ?? []).filter((v) => !v.left || v.stars > 0), [views]);
   const stars = shown.reduce((sum, v) => sum + v.stars, 0);
+  const reached = PARTIES.filter((n) => stars >= n).length;
   const one = shown.find((v) => v.id === big);
   const withJoin = joining && shown.length < GROUPS.length;
   const tiles = shown.length + (withJoin ? 1 : 0);
@@ -575,6 +647,17 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
   useEffect(() => {
     if (now - lastJoin.current > JOIN_TIME) setJoining(false);
   }, [now]);
+
+  // A party for the whole room, once for every step. What was there when this TV started is no news.
+  const partied = useRef<number | null>(null);
+  useEffect(() => {
+    if (views === null) return;
+    const before = partied.current;
+    partied.current = Math.max(before ?? 0, reached);
+    if (before === null || reached <= before) return;
+    const text = `Together you have ${PARTIES[reached - 1]} stars!`;
+    setBanners((all) => [...all, { key: text, text, group: null }].slice(0, MOST_BANNERS) as Banner[]);
+  }, [views, reached]);
 
   // Pictures that nobody sees well can come more slowly.
   useEffect(() => {
@@ -612,7 +695,7 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
   return (
     <>
       {/* TVs often cut off the edge of the picture: nothing stands there. */}
-      <div className="relative flex flex-1 flex-col overflow-hidden px-[max(12px,1.8vw)] pb-[1.6vh] pt-[1.4vh]" style={{ ...TV_SIZE, height: 'var(--screen)' }} aria-hidden={playing !== null}>
+      <div className="relative flex flex-none flex-col overflow-hidden px-[max(12px,1.8vw)] pb-[1.6vh] pt-[1.4vh]" style={{ ...TV_SIZE, height: 'var(--screen)' }} aria-hidden={playing !== null}>
         <header className={`flex items-center pb-[0.6em] ${phone ? 'gap-2' : 'gap-[1em]'}`}>
           <button
             type="button"
@@ -635,6 +718,7 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
           {shown.length > 1 && !phone && (
             <p className="whitespace-nowrap font-festive text-[1.9em] font-bold">
               <span className="text-[0.7em] font-semibold text-white/85">Together</span> <span aria-hidden="true">⭐</span> {stars}
+              {reached < PARTIES.length && <span className="text-[0.7em] font-semibold text-white/85"> of {PARTIES[reached]}</span>}
             </p>
           )}
           {!phone && (
@@ -673,7 +757,7 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
         ) : one && wall ? (
           <div className={`flex min-h-0 flex-1 gap-[0.8em] ${tall ? 'flex-col' : ''}`}>
             <div className="grid min-h-0 min-w-0 flex-1">
-              <Tile wall={wall} view={one} crown={crown === one.id} cheer={false} tiles={1} now={now} onPick={() => setBig(null)} />
+              <Tile wall={wall} view={one} winner={winner === one.id} cheer={false} tiles={1} now={now} onPick={() => setBig(null)} />
             </div>
             <div className={`flex flex-col gap-[0.5em] overflow-y-auto ${tall ? 'max-h-[45%]' : 'w-[17em]'}`}>
               <Button look="plain" onClick={() => setBig(null)}>
@@ -683,6 +767,15 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
                 <Button onClick={() => wall.allow(one.id)}>
                   <MonitorPlay size={20} aria-hidden="true" /> Show its window
                 </Button>
+              )}
+              {!mayLead && (
+                <p className="rounded-[0.9em] bg-white/10 p-[0.7em] text-[1.05em] leading-snug">
+                  To give stars here,{' '}
+                  <Link href={SIGN_IN} className={`rounded underline underline-offset-4 ${RING}`}>
+                    sign in as a coach
+                  </Link>
+                  . The TV that started needs no account.
+                </p>
               )}
               {mayLead && (
                 <div className="space-y-[0.6em] rounded-[0.9em] bg-white/10 p-[0.7em] text-center">
@@ -732,7 +825,7 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
         ) : (
           <div className="grid min-h-0 flex-1 gap-[0.7em]" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}>
             {wall &&
-              shown.map((v) => <Tile key={v.id} wall={wall} view={v} crown={crown === v.id} cheer={v.id === (banner?.group.id ?? guest)} tiles={Math.max(2, tiles)} now={now} onPick={() => setBig(v.id)} />)}
+              shown.map((v) => <Tile key={v.id} wall={wall} view={v} winner={winner === v.id} cheer={v.id === (banner?.group?.id ?? guest)} tiles={Math.max(2, tiles)} now={now} onPick={() => setBig(v.id)} />)}
             {withJoin && <JoinTile code={at.code} onDone={() => setJoining(false)} />}
           </div>
         )}
@@ -756,9 +849,20 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
         {banner && !quietly && (
           // Next to the buttons of the coach, not on them.
           <div key={banner.key} role="status" className="xmas-banner pointer-events-none fixed left-0 top-[24%] z-40 flex justify-center px-[2em]" style={{ right: one && !tall ? '18em' : 0 }}>
-            <p className="max-w-[86%] rounded-[0.5em] border-[0.12em] border-white px-[0.8em] py-[0.3em] text-center font-festive text-[3.8em] font-bold leading-tight shadow-2xl" style={{ background: banner.group.colour, color: banner.group.ink }}>
-              <span aria-hidden="true">{banner.group.emoji} </span>
-              Team {banner.group.name} {banner.text}! <span aria-hidden="true">{'⭐'.repeat(Math.min(9, banner.stars))}</span>
+            <p
+              className="max-w-[86%] rounded-[0.5em] border-[0.12em] border-white px-[0.8em] py-[0.3em] text-center font-festive text-[3.8em] font-bold leading-tight shadow-2xl"
+              style={banner.group ? { background: banner.group.colour, color: banner.group.ink } : { background: '#F4B41A', color: '#14213D' }}
+            >
+              {banner.group ? (
+                <>
+                  <span aria-hidden="true">{banner.group.emoji} </span>
+                  Team {banner.group.name} {banner.text}! <span aria-hidden="true">{'⭐'.repeat(Math.min(9, banner.stars))}</span>
+                </>
+              ) : (
+                <>
+                  {banner.text} <span aria-hidden="true">🎉</span>
+                </>
+              )}
             </p>
           </div>
         )}
@@ -789,7 +893,7 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
                     </button>
                   ))}
                 </div>
-                <Button look="plain" className="mt-8" onClick={() => setPanel(null)}>
+                <Button autoFocus look="plain" className="mt-8" onClick={() => setPanel(null)}>
                   Back
                 </Button>
               </>
@@ -799,7 +903,8 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
                 <p className="font-festive text-3xl font-bold">A game for everybody, on this TV</p>
                 <p className="mt-2 text-lg text-white/85">The groups stay on the board. After the game you are back with them.</p>
                 <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
-                  {GAMES.map((g) => (
+                  {/* Not the game with the secret card: here everybody would see it. */}
+                  {GAMES.filter((g) => g.id !== 'act').map((g) => (
                     <button
                       key={g.id}
                       type="button"
@@ -816,7 +921,7 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
                     </button>
                   ))}
                 </div>
-                <Button look="plain" className="mt-8" onClick={() => setPanel(null)}>
+                <Button autoFocus look="plain" className="mt-8" onClick={() => setPanel(null)}>
                   Back
                 </Button>
               </>
@@ -829,7 +934,7 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
                 </p>
                 <div className="mt-6 flex flex-wrap justify-center gap-3">
                   {!phone && shown.length > 0 && <Button onClick={() => setPanel('show')}>The final show</Button>}
-                  <Button look="plain" onClick={() => setPanel(null)}>
+                  <Button autoFocus look="plain" onClick={() => setPanel(null)}>
                     Go on playing
                   </Button>
                   {!at.lead && (
@@ -910,6 +1015,8 @@ export default function TvBoard() {
 
   return (
     <div className="relative flex min-h-screen flex-col overflow-hidden bg-gradient-to-b from-xmas-night via-xmas-dusk to-[#3A66A8] text-white">
+      {/* What is not measured in the size of the TV grows with it too: the quiz must be read from the last row. */}
+      <style data-tv-only="">{'html { font-size: max(100%, min(1.17vmax, 2.08vmin)); }'}</style>
       <Snowfall flakes={at ? 18 : 34} />
       {!at && <Garland />}
       {at === undefined ? null : at ? <Board key={at.board} at={at} onEnd={end} /> : <Door onOpen={open} />}

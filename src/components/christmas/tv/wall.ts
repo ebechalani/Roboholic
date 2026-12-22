@@ -2,7 +2,7 @@
  * The TV's side of the live TV: it listens to the board, calls every tablet,
  * and hands the pictures to the tiles. Several TVs can show the same board.
  */
-import { GROUPS, readSeat, cleanBest, cleanNews, cleanShow, groupById, starsOf, type Best, type GroupId, type News, type Seat, type Show } from '@/lib/christmas/tv';
+import { CALL_AGAIN, GROUPS, readSeat, cleanBest, cleanNews, cleanShow, groupById, starsOf, type Best, type GroupId, type News, type Seat, type Show } from '@/lib/christmas/tv';
 import { TvError, ask, watch, type Doc } from './api';
 import { isPicture } from './guard';
 import { Line, canCall, lock, unlock, unlockBytes, unpack } from './line';
@@ -36,8 +36,8 @@ export interface Painter {
 const viewerId = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, '0')).join('');
 
 /** Seconds until the next call when a tablet cannot be reached. Every call costs the free plan something. */
-const AGAIN = [3, 5, 15, 60, 180];
-const againAfter = (tries: number) => (AGAIN[tries - 1] ?? 600) * 1000;
+const AGAIN = [3, 10, 30, 90, 300];
+const againAfter = (tries: number) => (tries > AGAIN.length ? CALL_AGAIN : AGAIN[tries - 1] * 1000);
 
 /** Milliseconds between two pictures of a group, and between two news: whatever a tablet sends, the TV never flashes and never rings all the time. */
 const PICTURE_REST = 170;
@@ -71,6 +71,7 @@ class Caller {
   private n = 0;
   private tries = 0;
   private timer = 0;
+  /** When the line opened; 0 when it never did. */
   private openedAt = 0;
   private over = false;
 
@@ -90,6 +91,10 @@ class Caller {
   }
   get slow(): boolean {
     return this.tries > 0;
+  }
+  /** It has called, and the answer is not here yet. */
+  get waits(): boolean {
+    return this.line !== null && !this.line.open;
   }
 
   /** `off`: the place of the tablet is gone. It asks the server why, and tells the group. */
@@ -135,6 +140,7 @@ class Caller {
 
   private async call(): Promise<void> {
     if (this.over) return;
+    this.openedAt = 0;
     const line = new Line({
       onOpen: (open) => {
         if (this.line !== line) return;
@@ -147,8 +153,8 @@ class Caller {
         }
         this.line = null;
         // A line that breaks all the time counts as one that does not work.
-        if (Date.now() - this.openedAt > 60_000) this.tries = 0;
-        this.again(true);
+        if (this.openedAt && Date.now() - this.openedAt > 60_000) this.tries = 0;
+        this.again(this.openedAt > 0);
       },
       onMessage: (m) => {
         if (m.t !== 'now') return;
@@ -159,6 +165,8 @@ class Caller {
       onScreen: (s) => this.wall.screen(this, s),
     });
     this.line = line;
+    // Whatever a browser does with it: after this time there is another call.
+    this.giveUpIn(30_000);
     try {
       const call = await lock(this.at.lineKey, await line.call());
       if (this.over || this.line !== line) return line.close();
@@ -195,7 +203,7 @@ class Caller {
     if (this.over) return;
     this.tries = 1;
     await ask('link', { code: this.at.code, group: this.group, viewer: this.viewer, seat: this.seat, n: Date.now(), slow: true }).catch(() => undefined);
-    this.timer = window.setTimeout(() => void this.askForSlow(), 600_000);
+    this.timer = window.setTimeout(() => void this.askForSlow(), CALL_AGAIN);
   }
 }
 
@@ -229,7 +237,15 @@ export class Wall {
   ) {
     this.stops = [watch(at, 'groups', null, (docs) => this.groups(docs))];
     if (!withScreens) return;
-    this.stops.push(watch(at, 'links', { field: 'viewer', is: this.viewer }, (docs) => docs.forEach((d) => void this.callers.get(d.data.group as GroupId)?.answered(d.data))));
+    this.stops.push(
+      watch(
+        at,
+        'links',
+        { field: 'viewer', is: this.viewer },
+        (docs) => docs.forEach((d) => void this.callers.get(d.data.group as GroupId)?.answered(d.data)),
+        () => Array.from(this.callers.values()).some((c) => c.waits),
+      ),
+    );
     window.addEventListener('online', this.hurry);
     document.addEventListener('visibilitychange', this.hurry);
     this.stops.push(() => {

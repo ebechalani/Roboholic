@@ -45,7 +45,7 @@ export default function BingoCaller() {
               <span key={now.id} className="animate-fade-in-up text-[clamp(6rem,24vh,13rem)] leading-none motion-reduce:animate-none" aria-hidden="true">
                 {now.emoji}
               </span>
-              <span className="mt-3 font-festive text-4xl font-bold sm:text-5xl">{now.word}</span>
+              <span className="mt-[2vh] font-festive text-[min(3rem,9.5vw,7vh)] font-bold leading-tight">{now.word}</span>
             </>
           ) : (
             <p className="px-8 text-center font-festive text-2xl font-semibold">Has everybody got a card and some counters?</p>

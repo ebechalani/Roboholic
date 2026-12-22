@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { CANNON_LEVELS } from '@/lib/christmas/cannon';
+import { ROOMS } from '@/lib/christmas/escape';
 import { GAMES } from '@/lib/christmas/games';
-import { BOARD_HOURS, CODE_LENGTH, EMPTY_SEAT, GOALS, GROUPS, MOST_PIC, MOST_SAID, STAR_RULES, byHand, cleanBest, cleanNews, cleanShow, digits, gridFor, isCode, isToday, readSeat, restBetween, starsOf, steps } from '@/lib/christmas/tv';
+import { ROUNDS } from '@/lib/christmas/patterns';
+import { LEVELS } from '@/lib/christmas/reindeer';
+import { BOARD_HOURS, BUDGET, CODE_LENGTH, EMPTY_SEAT, GOALS, GROUPS, MOST_PIC, MOST_SAID, ONE_BOARD, STAR_RULES, STOP_PICTURES, addResult, byHand, cleanBest, cleanNews, cleanShow, digits, gridFor, isCode, isToday, mostStars, readSeat, restBetween, starsOf, steps } from '@/lib/christmas/tv';
 
 describe('The groups on the live TV', () => {
   it('are twelve different animals in twelve different colours', () => {
@@ -40,6 +44,27 @@ describe('Stars', () => {
     expect(starsOf(best, extra)).toBe(0);
     expect(starsOf(best, byHand(best, extra, 1))).toBe(1);
     expect(byHand({}, 0, -1)).toBe(0);
+  });
+
+  it('come once for every level, whatever a tablet knows about the levels before', () => {
+    const best = {};
+    const levels = {};
+    const play = (...names: string[]) => names.map((n) => addResult(best, levels, 'cannon', n));
+    expect(play('one', 'one', 'two')).toEqual([1, 0, 1]);
+    expect(best).toEqual({ cannon: 2 });
+    // Another tablet goes on for the group: it knows the stars and not the levels.
+    expect(addResult({ cannon: 2 }, {}, 'cannon', 'one')).toBe(1);
+    // There are only so many, and the best result of the other games counts.
+    expect(play('three', 'four', 'five', 'six', 'seven', 'eight')).toEqual([1, 1, 1, 1, 0, 0]);
+    expect([1, 3, 2, 9].map((n) => addResult(best, levels, 'maze', n))).toEqual([1, 2, 0, 0]);
+    expect(starsOf(best, 0)).toBe(9);
+  });
+
+  it('can all be won', () => {
+    expect(mostStars('reindeer')).toBe(LEVELS.length);
+    expect(mostStars('cannon')).toBe(CANNON_LEVELS.length);
+    for (const room of Object.values(ROOMS)) expect(mostStars('escape')).toBe(room.locks.length);
+    expect(GOALS.patterns[2]).toBe(ROUNDS);
   });
 
   it('get harder with every star', () => {
@@ -102,11 +127,34 @@ describe('The code and the free plan', () => {
     expect(isToday(opened + BOARD_HOURS * 3_600_000 - 24 * 3_600_000)).toBe(false);
   });
 
-  it('twelve groups that write all day stay far below the 20,000 writes of the free plan', () => {
-    let said = 0;
-    for (let ms = 0; ms < 8 * 3_600_000; said++) ms += restBetween(said);
-    expect(said).toBeGreaterThan(400); // still a picture now and then after eight hours
-    expect(said * GROUPS.length).toBeLessThan(8000);
-    expect(said).toBeLessThan(MOST_SAID + 60);
+  it('a camp without a single direct line has pictures all day, and the free plan is enough for it', () => {
+    // Groups on a board, boards, and TVs for each board.
+    for (const [here, boards, tvs] of [
+      [6, 1, 1],
+      [12, 1, 1],
+      [6, 6, 1],
+      [12, 1, 6],
+      [6, 10, 1],
+    ]) {
+      const all = here * boards;
+      let said = 0;
+      let slowest = 0;
+      for (let ms = 0; ms < 5 * 3_600_000; said++) {
+        const rest = restBetween(said, { all, here, tvs });
+        slowest = Math.max(slowest, rest);
+        ms += rest;
+      }
+      // After three minutes without a word the TV says that a group takes a break.
+      expect(slowest).toBeLessThanOrEqual(150_000);
+      // One board, and all of them, stay below the point where pictures end.
+      const reads = 1 + tvs;
+      expect(said * here).toBeLessThan(BUDGET.writes * STOP_PICTURES * ONE_BOARD);
+      expect(said * here * reads).toBeLessThan(BUDGET.reads * STOP_PICTURES * ONE_BOARD);
+      expect(said * all).toBeLessThan(BUDGET.writes * STOP_PICTURES);
+      expect(said * all * reads).toBeLessThan(BUDGET.reads * STOP_PICTURES);
+    }
+    // And a small camp is quick.
+    expect(restBetween(0, { all: 2, here: 2, tvs: 1 })).toBe(8000);
+    expect(restBetween(MOST_SAID, { all: 1, here: 1, tvs: 1 })).toBe(600_000);
   });
 });

@@ -148,7 +148,7 @@ export default function SantaSnap() {
         </div>
         <div className={card}>
           {level === 'words' ? (
-            <span className="px-1 font-festive text-[min(6vw,2.25rem)] font-bold">{turn?.right.word}</span>
+            <span className="px-1 font-festive text-[min(6vw,2.25rem,calc(var(--screen)*0.065))] font-bold">{turn?.right.word}</span>
           ) : (
             <span className="text-[min(20vw,calc(var(--screen)*0.15))] leading-none" role="img" aria-label={turn?.right.word}>
               {turn?.right.emoji}

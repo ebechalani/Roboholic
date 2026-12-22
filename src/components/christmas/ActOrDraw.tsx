@@ -45,8 +45,9 @@ export default function ActOrDraw() {
 
   const turns = scores.length * ROUNDS;
   const points = scores.reduce((a, b) => a + b, 0);
-  useStatus(phase === 'ready' ? '' : phase === 'over' ? `${points} points together` : phase === 'play' ? 'Who can guess it?' : `Turn ${turn + 1} of ${turns}`, phase === 'over' ? turns : turn, turns);
-  useAward('act', phase === 'over', steps((50 * points) / Math.max(1, turns), GOALS.act), `guessed ${points} points in Act It or Draw It`);
+  useStatus(phase === 'ready' ? '' : phase === 'over' ? `${points} ${points === 1 ? 'point' : 'points'} together` : phase === 'play' ? 'Who can guess it?' : `Turn ${turn + 1} of ${turns}`, phase === 'over' ? turns : turn, turns);
+  // Nobody hears on the TV that a group has nothing.
+  useAward('act', phase === 'over' && points > 0, steps((50 * points) / Math.max(1, turns), GOALS.act), `scored ${points} ${points === 1 ? 'point' : 'points'} in Act It or Draw It`);
 
   const start = () => {
     setDeck(actDeck(level, Math.random));
@@ -107,89 +108,92 @@ export default function ActOrDraw() {
   return (
     <div className="flex flex-1 flex-col items-center gap-6 text-center">
       <ScoreBoard scores={scores} turn={team} />
-      <div className={`flex w-full max-w-xl flex-1 flex-col items-center justify-center gap-6 ${resting}`}>
-        {phase === 'pass' && (
-          <>
-            <p className="font-festive text-3xl font-bold sm:text-4xl">Team {TEAMS[team].name}: send one player!</p>
-            <p className="text-lg text-white/90">Everybody else looks away. Only the player may see the card.</p>
-            <Button size="big" onClick={() => setPhase('look')}>
-              <Eye size={26} aria-hidden="true" /> Show me the card
-            </Button>
-          </>
-        )}
-        {phase === 'look' && (
-          <>
-            {/* A secret: the live TV shows a covered card. */}
-            <Paper data-tv-hide="" className="w-full">
-              <p className="font-festive text-2xl font-semibold">
-                <span aria-hidden="true">{how.emoji}</span> {how.text}
-              </p>
-              {card.emoji && (
-                <p className="my-3 text-8xl leading-none" aria-hidden="true">
-                  {card.emoji}
-                </p>
-              )}
-              <p className="my-3 font-festive text-4xl font-bold sm:text-5xl">{card.word}</p>
-              <p className="text-xmas-ink/80">{how.rule}</p>
-            </Paper>
-            <Button
-              size="big"
-              onClick={() => {
-                countdown.start(seconds);
-                setPhase('play');
-                sfx.bell();
-              }}
-            >
-              Hide it and start
-            </Button>
-            <Button look="plain" onClick={() => setDeck(otherCard(deck, at))}>
-              <Shuffle size={20} aria-hidden="true" /> Another card
-            </Button>
-          </>
-        )}
-        {phase === 'play' && (
-          <>
-            <p className="font-festive text-3xl font-bold">
-              <span aria-hidden="true">{how.emoji}</span> {how.text}
-            </p>
-            <p role="timer" className={`font-festive text-8xl font-bold tabular-nums sm:text-9xl ${countdown.left <= 10 ? 'text-[#FF9AA8]' : 'text-xmas-gold'}`}>
-              {countdown.left}
-            </p>
-            <p className="text-lg text-white/90">{fast ? 'Guess it now for 2 points' : '1 point'}</p>
-            <div className="flex flex-wrap justify-center gap-3">
-              <Button look="pine" size="big" onClick={guessed}>
-                <Check size={26} aria-hidden="true" /> Guessed!
+      {/* The TV looks at the card and the clock, and not at the space around them. */}
+      <div data-tv-view="" data-tv-fill="" className={`flex w-full max-w-xl flex-1 flex-col justify-center ${resting}`}>
+        <div className="flex flex-col items-center gap-6">
+          {phase === 'pass' && (
+            <>
+              <p className="font-festive text-3xl font-bold sm:text-4xl">Team {TEAMS[team].name}: send one player!</p>
+              <p className="text-lg text-white/90">Everybody else looks away. Only the player may see the card.</p>
+              <Button size="big" onClick={() => setPhase('look')}>
+                <Eye size={26} aria-hidden="true" /> Show me the card
               </Button>
+            </>
+          )}
+          {phase === 'look' && (
+            <>
+              {/* A secret: the live TV shows a covered card. */}
+              <Paper data-tv-hide="" className="w-full">
+                <p className="font-festive text-2xl font-semibold">
+                  <span aria-hidden="true">{how.emoji}</span> {how.text}
+                </p>
+                {card.emoji && (
+                  <p className="my-3 text-8xl leading-none" aria-hidden="true">
+                    {card.emoji}
+                  </p>
+                )}
+                <p className="my-3 font-festive text-4xl font-bold sm:text-5xl">{card.word}</p>
+                <p className="text-xmas-ink/80">{how.rule}</p>
+              </Paper>
               <Button
-                look="plain"
+                size="big"
                 onClick={() => {
-                  countdown.stop();
-                  setWon(0);
-                  setPhase('result');
+                  countdown.start(seconds);
+                  setPhase('play');
+                  sfx.bell();
                 }}
               >
-                <X size={20} aria-hidden="true" /> We give up
+                Hide it and start
               </Button>
-            </div>
-          </>
-        )}
-        {phase === 'result' && (
-          <>
-            <Paper className="w-full">
-              <p className="text-lg text-xmas-ink/80">It was</p>
-              {card.emoji && (
-                <p className="my-2 text-7xl leading-none" aria-hidden="true">
-                  {card.emoji}
-                </p>
-              )}
-              <p className="font-festive text-4xl font-bold">{card.word}</p>
-            </Paper>
-            <p className="font-festive text-2xl font-semibold">{won > 0 ? `${won} ${won === 1 ? 'point' : 'points'} for ${TEAMS[team].name}!` : 'No point this time. Clap for the player!'}</p>
-            <Button size="big" onClick={next}>
-              {turn + 1 >= ROUNDS * teams ? 'Who won?' : 'Next team'}
-            </Button>
-          </>
-        )}
+              <Button look="plain" onClick={() => setDeck(otherCard(deck, at))}>
+                <Shuffle size={20} aria-hidden="true" /> Another card
+              </Button>
+            </>
+          )}
+          {phase === 'play' && (
+            <>
+              <p className="font-festive text-3xl font-bold">
+                <span aria-hidden="true">{how.emoji}</span> {how.text}
+              </p>
+              <p role="timer" className={`font-festive text-8xl font-bold tabular-nums sm:text-9xl ${countdown.left <= 10 ? 'text-[#FF9AA8]' : 'text-xmas-gold'}`}>
+                {countdown.left}
+              </p>
+              <p className="text-lg text-white/90">{fast ? 'Guess it now for 2 points' : '1 point'}</p>
+              <div className="flex flex-wrap justify-center gap-3">
+                <Button look="pine" size="big" onClick={guessed}>
+                  <Check size={26} aria-hidden="true" /> Guessed!
+                </Button>
+                <Button
+                  look="plain"
+                  onClick={() => {
+                    countdown.stop();
+                    setWon(0);
+                    setPhase('result');
+                  }}
+                >
+                  <X size={20} aria-hidden="true" /> We give up
+                </Button>
+              </div>
+            </>
+          )}
+          {phase === 'result' && (
+            <>
+              <Paper className="w-full">
+                <p className="text-lg text-xmas-ink/80">It was</p>
+                {card.emoji && (
+                  <p className="my-2 text-7xl leading-none" aria-hidden="true">
+                    {card.emoji}
+                  </p>
+                )}
+                <p className="font-festive text-4xl font-bold">{card.word}</p>
+              </Paper>
+              <p className="font-festive text-2xl font-semibold">{won > 0 ? `${won} ${won === 1 ? 'point' : 'points'} for ${TEAMS[team].name}!` : 'No point this time. Clap for the player!'}</p>
+              <Button size="big" onClick={next}>
+                {turn + 1 >= ROUNDS * teams ? 'Who won?' : 'Next team'}
+              </Button>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

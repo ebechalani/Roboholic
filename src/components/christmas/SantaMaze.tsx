@@ -151,7 +151,7 @@ export default function SantaMaze() {
             ? `${missing} ${missing === 1 ? 'present is' : 'presents are'} still in the maze`
             : 'All presents found. Now go home!'}
       </p>
-      <div className="w-full" style={{ maxWidth: `min(100%, calc((var(--screen) - 18rem) * ${(maze.cols / maze.rows).toFixed(3)}))`, minWidth: 'min(100%, 20rem)' }}>
+      <div className="w-full" style={{ maxWidth: `min(100%, calc((var(--screen) - 18.5rem) * ${(maze.cols / maze.rows).toFixed(3)}))`, minWidth: 'min(100%, 20rem)' }}>
         <svg
           data-tv-view=""
           ref={svg}

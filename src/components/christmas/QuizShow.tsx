@@ -41,7 +41,7 @@ export default function QuizShow() {
   /** Right answers of the best team. */
   const top = Math.max(0, ...scores) / POINTS;
   useStatus(!game ? '' : over ? 'The quiz is over' : `Question ${n + 1} of ${questions}`, n, questions);
-  useAward('quiz', over, steps((100 * top) / Math.max(1, questions), GOALS.quiz), `had ${top} of ${questions} quiz questions right`);
+  useAward('quiz', over && top > 0, steps((100 * top) / Math.max(1, questions), GOALS.quiz), `had ${top} of ${questions} quiz questions right`);
 
   const start = () => {
     setGame(drawQuiz(level, Math.random, length));

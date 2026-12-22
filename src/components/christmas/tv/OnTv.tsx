@@ -100,7 +100,10 @@ export function TvDialog({ code: fromLink, onClose }: { code: string; onClose():
       setTaken((await ask<{ taken: GroupId[] }>('look', { code: c })).taken);
       wrong = 0;
     } catch (e) {
-      if (e instanceof TvError && e.status === 404 && ++wrong >= 3) {
+      const isWrong = e instanceof TvError && e.status === 404;
+      // Nobody has to find out that the old digits must go first.
+      if (isWrong) setCode('');
+      if (isWrong && ++wrong >= 3) {
         setProblem('This number is wrong too. Ask your coach to type it.');
         await new Promise((go) => window.setTimeout(go, PAUSE));
       } else say(e);
@@ -114,18 +117,8 @@ export function TvDialog({ code: fromLink, onClose }: { code: string; onClose():
   useEffect(() => {
     // The field for the code may have the focus already.
     if (!box.current?.contains(document.activeElement)) box.current?.focus();
-    const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-      // The game under this window must not play along.
-      e.stopPropagation();
-    };
-    const el = box.current;
-    el?.addEventListener('keydown', key);
-    return () => {
-      el?.removeEventListener('keydown', key);
-      before?.focus?.();
-    };
-  }, [onClose, before]);
+    return () => before?.focus?.();
+  }, [before]);
 
   const join = async (group: GroupId, force: boolean) => {
     setBusy(true);
@@ -144,7 +137,19 @@ export function TvDialog({ code: fromLink, onClose }: { code: string; onClose():
   const other = GROUPS.find((g) => g.id === swap);
   return (
     <div data-tv-skip="" className="fixed left-0 top-0 z-50 flex h-full w-full items-center justify-center overflow-y-auto bg-xmas-night/90 p-4 print:hidden" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={box} role="dialog" aria-modal="true" aria-label="On the TV" tabIndex={-1} className="relative m-auto w-full max-w-2xl rounded-3xl bg-xmas-cream p-6 text-center text-xmas-ink shadow-2xl focus:outline-none sm:p-8">
+      <div
+        ref={box}
+        role="dialog"
+        aria-modal="true"
+        aria-label="On the TV"
+        tabIndex={-1}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') onClose();
+          // The game under this window must not play along.
+          e.stopPropagation();
+        }}
+        className="relative m-auto w-full max-w-2xl rounded-3xl bg-xmas-cream p-6 text-center text-xmas-ink shadow-2xl focus:outline-none sm:p-8"
+      >
         <button type="button" onClick={onClose} aria-label="Close" className="absolute right-3 top-3 flex h-12 w-12 items-center justify-center rounded-2xl text-xmas-ink/70 hover:bg-black/5 focus:outline-none focus-visible:ring-4 focus-visible:ring-xmas-gold">
           <X size={24} aria-hidden="true" />
         </button>
@@ -247,7 +252,8 @@ export function TvDialog({ code: fromLink, onClose }: { code: string; onClose():
               inputMode="numeric"
               autoComplete="off"
               autoFocus
-              disabled={busy}
+              // Not disabled: then the keyboard of the tablet would go away.
+              readOnly={busy}
               value={code}
               onChange={(e) => {
                 const next = digits(e.target.value).slice(0, CODE_LENGTH);
@@ -256,7 +262,7 @@ export function TvDialog({ code: fromLink, onClose }: { code: string; onClose():
                 // The last digit is enough: no button to look for.
                 if (next.length === CODE_LENGTH) void look(next);
               }}
-              className="mt-4 w-64 rounded-2xl border-2 border-xmas-ink/20 bg-white px-4 py-3 text-center font-festive text-4xl font-bold tracking-[0.25em] focus:border-xmas-gold focus:outline-none focus:ring-4 focus:ring-xmas-gold/50"
+              className="mt-4 w-64 rounded-2xl border-2 border-xmas-ink/20 bg-white px-4 py-3 text-center font-festive text-4xl font-bold tracking-[0.25em] read-only:opacity-60 focus:border-xmas-gold focus:outline-none focus:ring-4 focus:ring-xmas-gold/50"
             />
             <div className="mt-5">
               <Button type="submit" disabled={busy || !isCode(code)}>

@@ -25,7 +25,7 @@ export default function ReindeerRace() {
   const latest = useRef(race);
   const lastTap = useRef([0, 0, 0, 0]);
   const [races, setRaces] = useState(0);
-  useStatus(phase === 'racing' ? 'Gallop!' : phase === 'over' ? `${races} ${races === 1 ? 'race' : 'races'} so far` : 'On your marks', Math.round(Math.max(...race.places)), RACE_LENGTH);
+  useStatus(phase === 'racing' ? (race.go ? 'Gallop!' : 'Stop!') : phase === 'over' ? `${races} ${races === 1 ? 'race' : 'races'} so far` : 'On your marks', Math.round(Math.max(...race.places)), RACE_LENGTH);
   useAward('race', phase === 'over', steps(races, GOALS.race), `ran ${races} reindeer ${races === 1 ? 'race' : 'races'}`);
 
   const show = useCallback((s: RaceState) => {

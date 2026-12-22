@@ -143,7 +143,8 @@ export default function ChristmasHub() {
 
   const shown = age === 'all' ? GAMES : GAMES.filter((g) => g.ages.includes(age));
   return (
-    <div className="relative flex min-h-screen touch-manipulation flex-col overflow-hidden bg-gradient-to-b from-xmas-night via-xmas-dusk to-[#3A66A8] text-white">
+    // No zoom by accident here either: a small child could not leave it again in the game.
+    <div className="relative flex min-h-screen touch-pan-x touch-pan-y flex-col overflow-hidden bg-gradient-to-b from-xmas-night via-xmas-dusk to-[#3A66A8] text-white">
       <StayOn />
       <TvNotice />
       <Snowfall />

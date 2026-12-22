@@ -4,7 +4,7 @@
  * Snowflake Maker (all ages): draw one line and it appears twelve times.
  * The flake can be printed and cut out for the window.
  */
-import { memo, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { memo, useId, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Dices, Printer, RotateCcw, Undo2 } from 'lucide-react';
 import { FLAKE_R, FLAKE_TURNS, strokePath, surpriseFlake, type Stroke } from '@/lib/christmas/flake';
 import { Button, Choice, useStill } from './kit';
@@ -25,14 +25,20 @@ const SIDE = FLAKE_R + 20;
 const FIRST_STEP = 9;
 const STEP = 4;
 
-/** One line, twelve times. Drawn once: a flake with a hundred lines is as quick as an empty one. */
+/**
+ * One line, twelve times. Drawn once: a flake with a hundred lines is as quick
+ * as an empty one. And written down once, the other eleven are copies: twelve
+ * times a hundred long lines would be too much for the live TV.
+ */
 const Line = memo(function Line({ stroke }: { stroke: Stroke }) {
-  const d = strokePath(stroke.points);
+  const id = useId();
   return (
     // White ink cannot be seen on paper: there it is blue.
     <g fill="none" stroke={stroke.colour} strokeWidth={stroke.width} strokeLinecap="round" strokeLinejoin="round" className={stroke.colour === PENS[0].colour ? 'print:stroke-[#1D4E89]' : undefined}>
-      {FLAKE_TURNS.map((turn) => (
-        <path key={turn} d={d} transform={turn} />
+      <path id={id} d={strokePath(stroke.points)} />
+      {/* The first of the twelve places is where it was drawn. */}
+      {FLAKE_TURNS.slice(1).map((turn) => (
+        <use key={turn} href={`#${id}`} transform={turn} />
       ))}
     </g>
   );
@@ -193,7 +199,14 @@ export default function SnowflakeMaker() {
           >
             <Undo2 size={20} aria-hidden="true" /> Undo
           </Button>
-          <Button look="plain" disabled={strokes.length === 0} onClick={() => change([])}>
+          <Button
+            look="plain"
+            disabled={strokes.length === 0}
+            onClick={() => {
+              change([]);
+              setDrawn(0);
+            }}
+          >
             <RotateCcw size={20} aria-hidden="true" /> New
           </Button>
         </div>

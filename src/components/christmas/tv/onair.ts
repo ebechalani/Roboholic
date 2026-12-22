@@ -6,7 +6,7 @@
  */
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { GameId } from '@/lib/christmas/games';
-import { MOST_PIC, cleanBest, groupById, isToday, mostStars, starsOf, steps, type Best, type Group, type GroupId, type News, type Show } from '@/lib/christmas/tv';
+import { CALL_AGAIN, MOST_PIC, addResult, cleanBest, groupById, isToday, starsOf, steps, type Best, type Group, type GroupId, type Levels, type News, type Show } from '@/lib/christmas/tv';
 import { TvError, ask, watch, type Doc } from './api';
 import { Line, canCall, lock, lockBytes, pack, unlock } from './line';
 import { takePicture } from './mirror';
@@ -84,26 +84,38 @@ export function award(game: GameId, result: number | string, text: string): void
   if (place) win(place, game, result);
 }
 
-/** `award`, every time `finished` turns true. */
+/**
+ * `award`, once every time `finished` turns true. A group that comes on the TV
+ * with a finished game gets its stars at once, but not for the game of the
+ * group before.
+ */
 export function useAward(game: GameId, finished: boolean, result: number | string, text: string): void {
+  const playing = useOnAir().state !== 'off';
   const latest = useRef({ result, text });
+  const given = useRef(false);
   useEffect(() => {
     latest.current = { result, text };
   });
   useEffect(() => {
-    if (finished) award(game, latest.current.result, latest.current.text);
-  }, [game, finished]);
+    if (!finished) given.current = false;
+    else if (playing && !given.current) {
+      given.current = true;
+      award(game, latest.current.result, latest.current.text);
+    }
+  }, [game, finished, playing]);
 }
 
-/** For a game without an end: stars at these steps, each of them once. */
+/** The same for a game without an end: stars at these steps, each of them once. After a new start (0) they count again. */
 export function useSteps(game: GameId, value: number, at: readonly [number, number, number], text: string): void {
+  const playing = useOnAir().state !== 'off';
   const most = useRef(0);
   const reached = steps(value, at);
   useEffect(() => {
-    if (reached <= most.current) return;
+    if (value === 0) most.current = 0;
+    if (!playing || reached <= most.current) return;
     most.current = reached;
     award(game, reached, text);
-  }, [game, reached, text]);
+  }, [game, value, reached, text, playing]);
 }
 
 // ── The place on the TV ──────────────────────────────────────────
@@ -122,8 +134,7 @@ interface Place {
   key: string;
   best: Best;
   extra: number;
-  /** The levels that this group has done, in the games where every new one is a star. */
-  levels: Partial<Record<GameId, string[]>>;
+  levels: Levels;
 }
 
 const STORE = 'xmas-tv-place';
@@ -148,20 +159,10 @@ function store(p: Place | null): void {
 
 /** A result goes into the place. Returns how many new stars it brings. */
 function win(place: Place, game: GameId, result: number | string): number {
-  const { best, levels } = place;
-  const had = best[game] ?? 0;
-  let stars = result;
-  if (typeof stars === 'string') {
-    // Stars from another tablet of this group count as levels that nobody knows any more.
-    const done = (levels[game] ??= Array.from({ length: had }, (_, i) => `${i}?`));
-    if (!done.includes(stars)) done.push(stars);
-    stars = done.length;
-  }
-  stars = Math.min(mostStars(game), stars);
-  if (stars > had) best[game] = stars;
+  const stars = addResult(place.best, place.levels, game, result);
   store(place);
-  change({ stars: starsOf(best, place.extra) });
-  return Math.max(0, stars - had);
+  change({ stars: starsOf(place.best, place.extra) });
+  return stars;
 }
 
 interface Tv {
@@ -180,9 +181,9 @@ interface Tv {
 }
 
 /** A TV that no direct line reaches gets pictures through the database. It keeps calling; after this time it is gone. */
-const FORGET_SLOW = 14 * 60_000;
-/** In the same house a direct line opens in a second or two. After this time the TV gets a picture the other way. */
-const SLOW_AFTER = 5000;
+const FORGET_SLOW = CALL_AGAIN * 1.2;
+/** In the same house a direct line opens two or three seconds after the call. After this time the TV gets a picture the other way. */
+const SLOW_AFTER = 7000;
 /** Milliseconds during which a result is news. A TV that comes later sees the stars and hears no fanfare. */
 const FRESH = 5000;
 /** More lines than any camp has TVs are not good for a tablet. */
@@ -199,8 +200,8 @@ class Station {
   private telling = 0;
   private pending = false;
   private urgent = false;
-  /** Coming in counts too: the server does not listen to a tablet twice in a second. */
-  private lastSaid = Date.now();
+  /** Coming in counts too: the server does not listen to a tablet twice in a second. (Not the time of day: a tablet from the drawer sets its clock when it finds the Wi-Fi.) */
+  private lastSaid = performance.now();
   /** How long to wait before the database is asked again. The server says it. */
   private rest = 8000;
   private lastPic = '';
@@ -209,6 +210,7 @@ class Station {
   private calm = 0;
   private over = false;
   private screen: MediaStream | null = null;
+  /** Since when nobody sees this page; 0 when it is in front. */
   private awayAt = 0;
 
   constructor(readonly place: Place) {
@@ -224,8 +226,7 @@ class Station {
     this.beat = window.setInterval(this.tick, 50);
   }
 
-  /** Stop. `last` is the last thing the TVs hear. */
-  stop(last: 'bye' | 'gone' = 'bye'): void {
+  stop(): void {
     if (this.over) return;
     this.over = true;
     this.stopWatching();
@@ -240,10 +241,7 @@ class Station {
     window.clearTimeout(this.sayTimer);
     window.clearTimeout(this.telling);
     this.screen?.getTracks().forEach((t) => t.stop());
-    this.tvs.forEach((tv) => {
-      tv.line.send({ t: last });
-      tv.line.close();
-    });
+    this.tvs.forEach((tv) => tv.line.close());
     this.tvs.clear();
   }
 
@@ -274,9 +272,9 @@ class Station {
 
   award(game: GameId, result: number | string, text: string): void {
     const stars = win(this.place, game, result);
-    news = { n: Date.now(), text, stars };
+    news = { n: Math.max(Date.now(), (news?.n ?? 0) + 1), text, stars };
     this.told(true);
-    if (stars > 0 || this.slowTvs() > 0) this.write(true);
+    if (stars > 0) this.write(true);
   }
 
   private extra(extra: unknown): void {
@@ -291,8 +289,8 @@ class Station {
   private slowTvs(): number {
     const now = Date.now();
     let n = 0;
-    this.slow.forEach((s, viewer) => {
-      if (now - s.at < FORGET_SLOW && !this.tvs.get(viewer)?.line.open) n++;
+    this.slow.forEach((s) => {
+      if (now - s.at < FORGET_SLOW) n++;
     });
     return n;
   }
@@ -311,16 +309,17 @@ class Station {
     }
     if (this.over || this.sayTimer) return;
     const rest = this.urgent ? 2500 : this.rest;
-    this.sayTimer = window.setTimeout(() => void this.say(), Math.max(this.urgent ? 250 : 1200, this.lastSaid + rest - Date.now()));
+    this.sayTimer = window.setTimeout(() => void this.say(), Math.max(this.urgent ? 250 : 1200, this.lastSaid + rest - performance.now()));
   }
 
-  private async say(left = false): Promise<void> {
+  private async say(): Promise<void> {
     this.pending = false;
     this.urgent = false;
-    this.lastSaid = Date.now();
+    this.lastSaid = performance.now();
     const { code, group, seat, key, best } = this.place;
+    const slow = this.slowTvs() > 0;
     let pic = '';
-    if (!left && show.game && this.slowTvs() > 0 && document.visibilityState === 'visible') {
+    if (show.game && slow && document.visibilityState === 'visible') {
       try {
         const now = JSON.stringify(takePicture());
         if (now !== this.lastPic) pic = await lockBytes(this.place.lineKey, await pack(now));
@@ -331,7 +330,7 @@ class Station {
       if (pic.length > MOST_PIC) pic = '';
     }
     try {
-      const answer = await ask<{ extra: number; rest: number }>('say', { code, group, seat, key, ...show, best, news, left, ...(pic ? { pic } : {}) });
+      const answer = await ask<{ extra: number; rest: number }>('say', { code, group, seat, key, slow, ...show, best, news, ...(pic ? { pic } : {}) });
       this.rest = answer.rest;
       this.extra(answer.extra);
       if (air.state === 'waiting') change({ state: 'on' });
@@ -343,21 +342,17 @@ class Station {
       this.pending = true;
     }
     this.sayTimer = 0;
-    if (this.pending && !this.over && !left) this.write(false);
+    if (this.pending && !this.over) this.write(false);
   }
 
   /** Whether the server says that this place is over. */
   private refused(e: unknown): boolean {
     if (this.over) return true;
     if (!(e instanceof TvError) || (e.status !== 410 && e.status !== 404)) return false;
-    end(e.status === 404 ? 'The TV has finished. See you next time!' : e.message);
+    // This tablet has two seats, because it was loaded twice in a hurry: take a new one.
+    if (e.data.gone === 'again') void comeBack();
+    else end(e.status === 404 ? 'The TV has finished. See you next time!' : e.message);
     return true;
-  }
-
-  async leave(): Promise<void> {
-    window.clearTimeout(this.sayTimer);
-    this.stop();
-    await this.say(true).catch(() => undefined);
   }
 
   // ── Directly ──
@@ -370,13 +365,20 @@ class Station {
     // One of the two cannot connect at all: a very old browser.
     if (data.slow || !canCall()) this.reachSlowly(viewer, n);
     const old = this.tvs.get(viewer);
-    if (!data.call || data.answered === n || old?.n === n || !canCall() || (!old && this.tvs.size >= MOST_LINES)) return;
+    if (!data.call || data.answered === n || old?.n === n || !canCall()) return;
     old?.line.close();
+    if (!old && this.tvs.size >= MOST_LINES) {
+      // The oldest one that never opened makes room.
+      const dead = [...this.tvs.values()].find((tv) => !tv.line.open);
+      if (!dead) return;
+      dead.line.close();
+    }
 
     const { code, group, seat, key, lineKey } = this.place;
     const line = new Line({
       onOpen: (open) => {
         if (open) {
+          this.slow.delete(viewer);
           this.tell(tv);
           if (this.screen) void line.shareScreen(this.screen).catch(() => undefined);
           if (air.state !== 'on') change({ state: 'on' });
@@ -395,11 +397,11 @@ class Station {
     const tv: Tv = { line, n, busy: 0, behind: true, every: 200, next: 0, plain: false };
     this.tvs.set(viewer, tv);
     try {
-      const answer = await lock(lineKey, await line.answer(await unlock(lineKey, String(data.call))));
-      await ask('link', { code, group, viewer, seat, key, n, answer });
+      const call = await unlock(lineKey, String(data.call));
       window.setTimeout(() => {
         if (!line.open && (this.tvs.get(viewer) ?? tv) === tv) this.reachSlowly(viewer, n);
       }, SLOW_AFTER);
+      await ask('link', { code, group, viewer, seat, key, n, answer: await lock(lineKey, await line.answer(call)) });
     } catch (e) {
       line.close();
       this.refused(e);
@@ -407,10 +409,15 @@ class Station {
   }
 
   private reachSlowly(viewer: string, call: number): void {
-    if (this.over || this.slow.get(viewer)?.call === call) return;
-    this.slow.set(viewer, { call, at: Date.now() });
-    this.lastPic = '';
-    this.write(true);
+    const before = this.slow.get(viewer);
+    if (this.over || before?.call === call) return;
+    const now = Date.now();
+    this.slow.set(viewer, { call, at: now });
+    // A TV that only tries again has the last picture already.
+    if (!before || now - before.at > FORGET_SLOW) {
+      this.lastPic = '';
+      this.write(true);
+    }
     this.lookSlow();
   }
 
@@ -421,13 +428,16 @@ class Station {
 
   private readonly tick = () => {
     // The page with all games is not worth a picture: nobody can read it in a tile. The TV shows the animal.
-    if (this.taking || !show.game || this.tvs.size === 0 || document.visibilityState !== 'visible') return;
+    if (this.taking || !show.game || this.tvs.size === 0) return;
+    // Behind another window nothing happens. Only a TV that has just come still gets its first picture.
+    const behind = document.visibilityState !== 'visible';
     const now = performance.now();
     if (now < this.calm) return;
     // A painted game changes without leaving a trace in the page.
     const painted = document.querySelector('canvas') !== null;
     const due: Tv[] = [];
     this.tvs.forEach((tv) => {
+      if (behind && tv.next > 0) return;
       if (painted) tv.behind = true;
       if (tv.behind && tv.line.open && now >= tv.next && (tv.busy === 0 || now - tv.busy > 5000)) due.push(tv);
     });
@@ -495,10 +505,13 @@ class Station {
   private readonly seen = () => {
     const now = Date.now();
     if (document.visibilityState !== 'visible') {
-      this.awayAt = now;
+      // The Wi-Fi can be back before somebody unlocks the screen: that is not when it went away.
+      this.awayAt ||= now;
       return;
     }
-    if (now - this.awayAt < 5000) return;
+    const away = this.awayAt ? now - this.awayAt : Infinity;
+    this.awayAt = 0;
+    if (away < 5000) return;
     // A TV that is still there says something every four seconds.
     window.setTimeout(() => {
       if (this.over || document.visibilityState !== 'visible') return;
@@ -529,9 +542,23 @@ function end(notice: string): void {
   change({ ...OFF, notice });
 }
 
+/** Tell the board that this tablet has left. When the server cannot be reached: again and again, for a few minutes. */
+async function goodbye(place: Pick<Place, 'code' | 'group' | 'seat' | 'key' | 'best'>, tries = 0): Promise<void> {
+  const { code, group, seat, key, best } = place;
+  try {
+    await ask('say', { code, group, seat, key, best, left: true });
+  } catch (e) {
+    const answered = e instanceof TvError && e.status > 0 && e.status < 500;
+    if (!answered && tries < 7) window.setTimeout(() => void goodbye(place, tries + 1), 3000 * 2 ** tries);
+  }
+}
+
 /** Take a place on the TV. Throws a TvError; `data.taken` says that another tablet plays for this group. */
 export async function goOnAir(code: string, group: GroupId, force: boolean): Promise<void> {
+  const before = station?.place ?? stored();
   const answer = await ask<Omit<Place, 'code' | 'group' | 'levels' | 'skew'> & { now: number }>('join', { code, group, force });
+  // The TV of another room would show this tablet all day.
+  if (before && (before.code !== code || before.group !== group)) void goodbye(before);
   begin({ ...answer, best: cleanBest(answer.best), code, group, levels: {}, skew: answer.now - Date.now() });
 }
 
@@ -552,7 +579,7 @@ export async function comeBack(): Promise<void> {
     const mine = stored();
     if (!mine) {
       // Somebody pressed "leave" while we were asking.
-      void ask('say', { code, group, seat: answer.seat, key: answer.key, left: true }).catch(() => undefined);
+      void goodbye({ code, group, seat: answer.seat, key: answer.key, best: place.best });
       return;
     }
     const best = cleanBest(answer.best);
@@ -568,12 +595,13 @@ export async function comeBack(): Promise<void> {
 }
 
 export async function leaveTv(): Promise<void> {
-  const old = station;
+  const place = station?.place ?? stored();
+  station?.stop();
   station = null;
   window.clearTimeout(coming);
   store(null);
   change(OFF);
-  await old?.leave();
+  if (place) await goodbye(place);
 }
 
 export const canShare = () => typeof navigator !== 'undefined' && canCall() && typeof navigator.mediaDevices?.getDisplayMedia === 'function';

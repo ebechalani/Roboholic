@@ -100,10 +100,10 @@ export default function ElfMemory() {
           {Object.keys(found).length} of {deck.length / 2} pairs, {tries} {tries === 1 ? 'try' : 'tries'}
         </p>
       )}
-      {/* As wide as the window is high, so the last row is never below the edge. */}
+      {/* As wide as the window is high, so the last row is not below the edge. On a low phone the cards stay large enough for a finger. */}
       <div
         className={`grid w-full gap-2 sm:gap-3 ${deck.length === 20 ? 'max-w-3xl grid-cols-4 sm:grid-cols-5' : 'max-w-2xl grid-cols-4'}`}
-        style={{ maxWidth: `min(48rem, calc((var(--screen) - 12.5rem) * ${deck.length === 20 ? 1.25 : 16 / deck.length}))` }}
+        style={{ maxWidth: `min(48rem, max(20rem, calc((var(--screen) - 14.75rem) * ${deck.length === 20 ? 1.25 : 16 / deck.length})))` }}
       >
         {deck.map((card, i) => {
           const owner = found[card.picture.id];

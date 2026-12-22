@@ -216,11 +216,11 @@ export default function GiftCatcher() {
       pops = pops.map((p) => ({ ...p, age: p.age + dt })).filter((p) => p.age < 0.8);
       draw(c, state, pops);
       if (scoreRef.current) scoreRef.current.textContent = String(state.score);
-      setStatus(`${state.score} points`);
+      setStatus(`${state.score} ${state.score === 1 ? 'point' : 'points'}`);
       if (timeRef.current) timeRef.current.textContent = String(Math.max(0, Math.ceil(ROUND_SECONDS - state.t)));
       if (state.over) {
         const { score } = state;
-        award('catcher', steps(score, GOALS.catcher), `caught ${score} points`);
+        if (score > 0) award('catcher', steps(score, GOALS.catcher), `scored ${score} ${score === 1 ? 'point' : 'points'}`);
         setLast(state);
         setBoard((b) => [...b, score].sort((a, z) => z - a).slice(0, 5));
         setPhase('over');
@@ -273,43 +273,45 @@ export default function GiftCatcher() {
   return (
     <div className="flex flex-1 flex-col items-center gap-4">
       <Confetti burst={parties} />
-      <div className="flex w-full max-w-4xl items-center justify-between px-2 font-festive text-2xl font-bold">
-        <span>
-          Points <span ref={scoreRef} className="tabular-nums text-xmas-gold">{last && phase === 'over' ? last.score : 0}</span>
-        </span>
-        <span>
-          <span ref={timeRef} className="tabular-nums text-xmas-gold">{phase === 'over' ? 0 : ROUND_SECONDS}</span> s
-        </span>
-      </div>
       {/* Never higher than the window: the sleigh is at the bottom and has to stay in sight, also on a phone held sideways. */}
-      <div className="relative w-full [--rest:13.5rem] [@media(max-height:30rem)]:[--rest:8.5rem]" style={{ maxWidth: `min(56rem, calc((var(--screen) - var(--rest)) * ${(FIELD.w / FIELD.h).toFixed(3)}))` }}>
-        <canvas
-          ref={canvasRef}
-          aria-label="The game: a sleigh under falling presents"
-          className="block w-full touch-none select-none rounded-3xl"
-          style={{ aspectRatio: `${FIELD.w} / ${FIELD.h}` }}
-          onPointerDown={(e) => point(e.clientX)}
-          onPointerMove={(e) => point(e.clientX)}
-        />
-        {phase !== 'playing' && (
-          <div className={`absolute inset-0 flex flex-col items-center justify-center gap-3 rounded-3xl bg-xmas-night/80 p-4 text-center ${phase === 'over' ? resting : ''}`}>
-            {phase === 'over' && last ? (
-              <>
-                <p className="font-festive text-3xl font-bold sm:text-5xl [@media(max-height:30rem)]:text-3xl">{last.score} points!</p>
-                <p className="text-white/90">
-                  {last.gifts} {last.gifts === 1 ? 'present' : 'presents'}, {last.stars} {last.stars === 1 ? 'star' : 'stars'}, {last.coal} coal
+      <div className="flex w-full flex-col gap-4 [--rest:14rem] [@media(max-height:30rem)]:[--rest:8.5rem]" style={{ maxWidth: `min(56rem, calc((var(--screen) - var(--rest)) * ${(FIELD.w / FIELD.h).toFixed(3)}))` }}>
+        <div className="flex items-center justify-between px-2 font-festive text-2xl font-bold">
+          <span>
+            Points <span ref={scoreRef} className="tabular-nums text-xmas-gold">{last && phase === 'over' ? last.score : 0}</span>
+          </span>
+          <span>
+            <span ref={timeRef} className="tabular-nums text-xmas-gold">{phase === 'over' ? 0 : ROUND_SECONDS}</span> s
+          </span>
+        </div>
+        <div className="relative">
+          <canvas
+            ref={canvasRef}
+            aria-label="The game: a sleigh under falling presents"
+            className="block w-full touch-none select-none rounded-3xl"
+            style={{ aspectRatio: `${FIELD.w} / ${FIELD.h}` }}
+            onPointerDown={(e) => point(e.clientX)}
+            onPointerMove={(e) => point(e.clientX)}
+          />
+          {phase !== 'playing' && (
+            <div className={`absolute inset-0 flex flex-col items-center justify-center gap-3 rounded-3xl bg-xmas-night/80 p-4 text-center ${phase === 'over' ? resting : ''}`}>
+              {phase === 'over' && last ? (
+                <>
+                  <p className="font-festive text-3xl font-bold sm:text-5xl [@media(max-height:30rem)]:text-3xl">{last.score} {last.score === 1 ? 'point' : 'points'}!</p>
+                  <p className="text-white/90">
+                    {last.gifts} {last.gifts === 1 ? 'present' : 'presents'}, {last.stars} {last.stars === 1 ? 'star' : 'stars'}, {last.coal} coal
+                  </p>
+                </>
+              ) : (
+                <p className="max-w-md text-white/90 sm:text-lg [@media(max-height:30rem)]:hidden">
+                  Move with your finger, the mouse or the arrow keys. A present is 1 point, a star is 3, coal costs 2.
                 </p>
-              </>
-            ) : (
-              <p className="max-w-md text-white/90 sm:text-lg [@media(max-height:30rem)]:hidden">
-                Move with your finger, the mouse or the arrow keys. A present is 1 point, a star is 3, coal costs 2.
-              </p>
-            )}
-            <Button size="big" onClick={start}>
-              {phase === 'over' ? 'Next player' : 'Start'}
-            </Button>
-          </div>
-        )}
+              )}
+              <Button size="big" onClick={start}>
+                {phase === 'over' ? 'Next player' : 'Start'}
+              </Button>
+            </div>
+          )}
+        </div>
       </div>
       <Choice
         label="How fast"
@@ -320,6 +322,7 @@ export default function GiftCatcher() {
           setSpeed(s);
           setBoard([]);
           setPhase('ready');
+          setStatus('');
         }}
       />
       {board.length > 0 && (

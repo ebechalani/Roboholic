@@ -1,27 +1,35 @@
 /**
  * What a TV accepts from a tablet. The tablet is in the hands of a child who
  * may know the developer tools, so the TV trusts nothing: what our games
- * cannot have made is not built. (Our games: at most 13 levels deep and 500
- * pieces. 3,000 levels would crash the page of the TV.)
+ * cannot have made is not built. (Our games: at most 13 levels deep and a few
+ * hundred pieces, a big snowflake 2,000. With 3,000 levels, half a million
+ * texts or 100,000 attributes the page of the TV would stand still.)
  */
 import type { Picture } from './mirror';
 
-/** The tags of our games and their plain relatives. None of them runs, loads or flashes. A test reads the games and finds new ones. */
+/**
+ * The tags of our games and their plain relatives. None of them runs, loads or
+ * flashes. A test reads the games and finds new ones. (Patterns and masks are
+ * not here: with one in the other in the other, a small picture takes hours.)
+ */
 export const TAGS = new Set(
   (
-    'a article aside b br button caption circle clipPath code dd defs details div dl dt ellipse em fieldset figcaption figure footer form g h1 h2 h3 h4 header hr i img input kbd label legend li line linearGradient main mask ' +
-    'nav ol option p path pattern polygon polyline pre radialGradient rect section select small span stop strong sub summary sup svg symbol table tbody td text textarea tfoot th thead time tr tspan u ul use'
+    'a article aside b br button caption circle code dd details div dl dt ellipse em fieldset figcaption figure footer form g h1 h2 h3 h4 header hr i img input kbd label legend li line main ' +
+    'nav ol option p path polygon polyline pre rect section select small span strong sub summary sup svg table tbody td text textarea tfoot th thead time tr tspan u ul use'
   ).split(' '),
 );
 const PHOTO = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/;
 
-/** The style without what could make the TV flash or load something. Our snow and our paper bits keep their own pace. */
+/** The style without what could make the TV flash, load something or work too hard. Our snow and our paper bits keep their own pace. */
 function calm(style: string): string {
   return style
     .split(';')
     .filter((rule) => {
       const [name = '', value = ''] = rule.split(':').map((part) => part.trim().toLowerCase());
-      if (/url|image|\\/.test(rule)) return false;
+      // Not every "image": older iPads write the stripes of the piano as background-image.
+      if (/url|image-set|filter|\\/i.test(rule)) return false;
+      // A thousand soft shadows keep a TV busy for a minute. Ours is one hard edge inside a card.
+      if (name.endsWith('shadow')) return value.includes('inset') && value.length < 60;
       if (name === 'animation-duration') return /^[\d.]+s$/.test(value) && parseFloat(value) >= 1;
       return name === 'animation-delay' || !name.includes('animation');
     })
@@ -33,24 +41,47 @@ export function allowed(tag: string, name: string, value: string): string | null
   if (/^on|^(srcdoc|srcset|action|formaction|ping|autofocus|target|poster|background|is|contenteditable)$/i.test(name)) return null;
   if (/href$/i.test(name)) return value.startsWith('#') ? value : null;
   if (/^src$/i.test(name)) return tag === 'img' && PHOTO.test(value) ? value : null;
-  return /^style$/i.test(name) ? calm(value) : value;
+  if (/^style$/i.test(name)) return calm(value);
+  return /url\(/i.test(value) ? null : value;
 }
 
-const isAttributes = (v: unknown) => typeof v === 'object' && v !== null && !Array.isArray(v) && Object.values(v).every((a) => typeof a === 'string');
+/** Of a snowflake with 900 lines, each of them drawn twelve times. */
+const MOST_PIECES = 12_000;
+const MOST_ATTRIBUTES = 40;
+/** All the copies of all the lines (`use`), as text. */
+const MOST_COPIED = 20_000_000;
+
+function isAttributes(v: unknown): v is Record<string, string> {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
+  const all = Object.values(v);
+  return all.length <= MOST_ATTRIBUTES && all.every((a) => typeof a === 'string');
+}
 
 /** Whether one of our games can have made this. */
 export function isPicture(v: unknown): v is Picture {
   if (typeof v !== 'object' || v === null) return false;
   let pieces = 0;
   let photos = 0;
+  let copied = 0;
   const numbers = new Set<number>();
+  /** What can be copied: how long it is. Only a line with a name of its own and nothing in it, because copies of copies have no end. */
+  const originals = new Map<string, number>();
   const isTwig = (twig: unknown, deep: number): boolean => {
+    if (++pieces > MOST_PIECES) return false;
     if (typeof twig === 'string') return twig.length <= 2000;
-    if (!Array.isArray(twig) || twig.length !== 4 || deep > 40 || ++pieces > 6000) return false;
+    if (!Array.isArray(twig) || twig.length !== 4 || deep > 40) return false;
     const [n, tag, attrs, kids] = twig as unknown[];
     if (typeof n !== 'number' || numbers.has(n) || typeof tag !== 'string' || (tag === 'img' && ++photos > 2)) return false;
     numbers.add(n);
-    return isAttributes(attrs) && Array.isArray(kids) && kids.every((kid) => isTwig(kid, deep + 1));
+    if (!isAttributes(attrs) || !Array.isArray(kids)) return false;
+    if (tag === 'use') {
+      copied += originals.get(attrs.href) ?? Infinity;
+      if (copied > MOST_COPIED) return false;
+    } else if ('id' in attrs) {
+      const name = `#${attrs.id}`;
+      originals.set(name, tag === 'path' && kids.length === 0 && /^#[\w:-]+$/.test(name) && !originals.has(name) ? (attrs.d ?? '').length : Infinity);
+    }
+    return kids.every((kid) => isTwig(kid, deep + 1));
   };
   const isSize = (n: unknown) => typeof n === 'number' && n >= 0 && n <= 10_000;
   const { w, h, y, view, html, body, page } = v as Record<string, unknown>;

@@ -216,12 +216,12 @@ export function GameFrame({ game, onExit, back = 'All games', tools, children }:
   };
 
   const icon = `flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10 text-white hover:bg-white/20 ${RING}`;
-  // For small fingers on a tablet: two quick taps do not zoom, and a long press does not mark text
-  // (except where a code is typed).
+  // For small fingers on a tablet: neither two quick taps nor two fingers zoom, and a long press does
+  // not mark text (except where a code is typed).
   return (
     <div
       data-tv-bare=""
-      className={`flex min-h-screen touch-manipulation flex-col bg-gradient-to-b from-xmas-night to-xmas-dusk text-white print:block print:min-h-0 print:bg-none ${game.id === 'escape' ? '' : 'select-none'}`}
+      className={`flex min-h-screen touch-pan-x touch-pan-y flex-col bg-gradient-to-b from-xmas-night to-xmas-dusk text-white print:block print:min-h-0 print:bg-none ${game.id === 'escape' ? '' : 'select-none'}`}
       onClick={(e) => {
         // A button that was clicked keeps the keys: the space bar would press it again instead of playing.
         if (e.detail > 0 && document.activeElement instanceof HTMLButtonElement) document.activeElement.blur();

@@ -608,6 +608,7 @@ export const TONIGHT: readonly { title: string; items: readonly string[] }[] = [
     title: 'Charge and test',
     items: [
       'Charge tablets, laptops, robots and Tello batteries.',
+      'iPads: they need iPadOS 13 or newer (Settings, General, About). So that they do not go dark: Settings, Display & Brightness, Auto-Lock, Never.',
       'Load the games page again on every device: you must see the button “Show us on the TV”. Play one game with sound. No sound on an iPad? Switch its silent mode off.',
       'Try the projector and the speakers.',
       'Live TV, in the rooms of the camp: connect a laptop to each TV, open /christmas/tv, press Start, put one tablet on it and play the small maze. It must move on the TV too. Tomorrow there is a new number.',

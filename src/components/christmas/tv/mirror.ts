@@ -8,6 +8,7 @@
  * Marks in the games:
  *   data-tv-view   the part of the page worth looking at; the TV shows nothing
  *                  else (the last one in the page counts)
+ *   data-tv-fill   with data-tv-view: this box is stretched, look at what is in it
  *   data-tv-aside  buttons at the edge of a game: not worth making the rest smaller
  *   data-tv-card   a page of its own for the TV, `hidden` on the tablet
  *   data-tv-hide   a secret: the TV shows a covered card
@@ -22,7 +23,7 @@ import { TAGS, allowed } from './guard';
 export type Twig = string | [number, string, Record<string, string>, Twig[]];
 
 export interface Picture {
-  /** The window of the device, and how far its page is scrolled. */
+  /** The window of the device, and how far the TV scrolls the page in it. */
   w: number;
   h: number;
   y: number;
@@ -90,10 +91,18 @@ function copy(node: Node): Twig | null {
   return [numberOf(el), el.localName, attrs, kids];
 }
 
-/** The part of the window that shows the game, without the empty space around it. */
-function viewOf(w: number, h: number): [number, number, number, number] {
-  const all: [number, number, number, number] = [0, 0, w, h];
-  if (document.querySelector('[data-tv-card]')) return all;
+/**
+ * The part of the page that shows the game, without the empty space around it,
+ * and how far the TV scrolls to see it. On a small tablet a child scrolls down
+ * to a button (`scrolled`), and the room still wants to see the game.
+ */
+function viewOf(w: number, h: number, scrolled: number): Pick<Picture, 'y' | 'view'> {
+  const all: Pick<Picture, 'y' | 'view'> = { y: scrolled, view: [0, 0, w, h] };
+  if (document.querySelector('[data-tv-card]')) {
+    // It fills the window, with its text in the middle. A whole upright window would be a narrow strip on the TV.
+    const tall = Math.min(h, Math.round(w * 0.6));
+    return { y: scrolled, view: [0, Math.round((h - tall) / 2), w, tall] };
+  }
   const marks = document.querySelectorAll('[data-tv-view]');
   const mark = marks[marks.length - 1];
   if (!mark) return all;
@@ -104,33 +113,47 @@ function viewOf(w: number, h: number): [number, number, number, number] {
   for (const el of filled ? Array.from(filled.children) : [mark]) {
     if (el.classList.contains('fixed')) continue;
     const box = el.getBoundingClientRect();
+    // A sign that stays in sight while a child scrolls: its place is above the others.
+    if (filled && el.classList.contains('sticky')) box.y = filled.getBoundingClientRect().top;
     if (box.width > 0 && box.height > 0) (el.hasAttribute('data-tv-aside') ? asides : boxes).push(box);
   }
-  const top = Math.min(...boxes.map((b) => b.top));
-  const bottom = Math.max(...boxes.map((b) => b.bottom));
+  if (boxes.length === 0) return all;
   // In steps, so a line of text that changes does not make the picture breathe. One box keeps its size.
   const step = filled ? 24 : 1;
   const edge = filled ? 8 : 4;
+  let top = Math.min(...boxes.map((b) => b.top));
+  let bottom = Math.max(...boxes.map((b) => b.bottom));
+  // As little as possible, until all of it is in the window, or the window is full of it.
+  const high = top - edge;
+  const low = bottom + edge - h;
+  const shift = Math.round(Math.max(-scrolled, Math.min(Math.max(high, low), Math.max(Math.min(high, low), 0))));
+  const before = asides.filter((b) => b.bottom <= top).map((b) => Math.ceil(b.bottom - shift));
+  const after = asides.filter((b) => b.top >= bottom).map((b) => Math.floor(b.top - shift));
+  top -= shift;
+  bottom -= shift;
   const x = Math.max(0, Math.floor((Math.min(...boxes.map((b) => b.left)) - edge) / step) * step);
   const right = Math.min(w, Math.ceil((Math.max(...boxes.map((b) => b.right)) + edge) / step) * step);
   // The edge of a button does not peep into the picture.
-  const y = Math.max(0, Math.floor((top - edge) / step) * step, ...asides.filter((b) => b.bottom <= top).map((b) => Math.ceil(b.bottom)));
-  const end = Math.min(h, Math.ceil((bottom + edge) / step) * step, ...asides.filter((b) => b.top >= bottom).map((b) => Math.floor(b.top)));
-  return right - x < 80 || end - y < 80 ? all : [x, y, right - x, end - y];
+  const y = Math.max(0, Math.floor((top - edge) / step) * step, ...before);
+  const end = Math.min(h, Math.ceil((bottom + edge) / step) * step, ...after);
+  return right - x < 80 || end - y < 80 ? all : { y: scrolled + shift, view: [x, y, right - x, end - y] };
 }
 
 /** Copy the page as it is now. */
 export function takePicture(): Picture {
   // The station lives on when somebody goes on to another page of this site. What stands there is nobody's business.
   if (!/^\/christmas\/?$/.test(window.location.pathname)) throw new Error('This is not a game.');
-  const w = window.innerWidth;
-  const h = window.innerHeight;
+  const root = document.documentElement;
+  // While somebody zooms, the inner size shrinks on an iPad. The boxes of the page keep theirs.
+  const zoom = Math.max(1, root.clientWidth / window.innerWidth);
+  const w = Math.round(window.innerWidth * zoom);
+  const h = Math.round(window.innerHeight * zoom);
   const page: Twig[] = [];
   document.body.childNodes.forEach((child) => {
     const twig = copy(child);
     if (twig !== null && typeof twig !== 'string') page.push(twig);
   });
-  return { w, h, y: Math.round(window.scrollY), view: viewOf(w, h), html: attributes(document.documentElement), body: attributes(document.body), page };
+  return { w, h, ...viewOf(w, h, Math.round(-root.getBoundingClientRect().top)), html: attributes(root), body: attributes(document.body), page };
 }
 
 // ── On the TV ────────────────────────────────────────────────────
@@ -144,7 +167,8 @@ const CALM = '.xmas-glow{animation:none!important}circle{transition:cx .2s linea
 function emptyPage(): string {
   const own = window.location.origin;
   const rules = `default-src 'none'; img-src data:; font-src ${own}; style-src ${own} 'unsafe-inline'; base-uri 'none'; form-action 'none'`;
-  const styles = Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))
+  // The TV has larger letters than a tablet: that rule stays here.
+  const styles = Array.from(document.querySelectorAll('link[rel="stylesheet"], style:not([data-tv-only])'))
     .map((el) => (el instanceof HTMLLinkElement ? `<link rel="stylesheet" href="${el.href}">` : `<style>${el.textContent ?? ''}</style>`))
     .join('');
   return `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${rules}">${styles}<style>html{overflow:hidden!important;scroll-behavior:auto!important}::-webkit-scrollbar{display:none}${MARKS}${CALM}</style></head><body></body></html>`;

@@ -80,7 +80,8 @@ export default function PartyWheel() {
   const now = task === null ? null : TASKS[task];
   useStatus(spinning ? 'Round and round…' : now ? 'Everybody moves!' : 'Who wants to spin?');
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-6 lg:flex-row lg:gap-12">
+    // Side by side also on a phone that is held sideways, so that everybody sees it turn.
+    <div className="flex flex-1 flex-col items-center justify-center gap-6 lg:flex-row lg:gap-12 [@media(max-height:30rem)]:flex-row">
       <Confetti burst={parties} />
       <div className="relative w-full max-w-[min(100%,58vh)]">
         <svg viewBox="-210 -225 420 435" className="block w-full" role="img" aria-label="A wheel with twelve Christmas tasks">

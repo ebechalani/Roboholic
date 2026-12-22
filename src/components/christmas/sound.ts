@@ -92,6 +92,8 @@ function audio(): AudioContext | null {
  * down: without this they would stay silent on an iPad. Returns the way to stop.
  */
 export function keepSoundAwake(): () => void {
+  // Chrome looks for its voices when somebody asks for the first time, and that first answer is empty.
+  if (typeof speechSynthesis !== 'undefined') speechSynthesis.getVoices();
   const wake = () => {
     if (!readMuted()) audio();
   };

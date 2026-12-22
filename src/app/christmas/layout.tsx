@@ -8,8 +8,14 @@ const festive = Fredoka({ subsets: ['latin'], weight: ['500', '600', '700'], var
 export const metadata: Metadata = {
   title: 'Christmas Camp',
   description: 'Christmas games for ages 4 to 15: decorate the tree, code the reindeer, quiz show, escape room and more.',
+  // A laptop in Arabic or French offers to translate the page, or does it at once. That rewrites the page under a running game, which then stops with an error.
+  other: { google: 'notranslate' },
 };
 
 export default function ChristmasLayout({ children }: { children: React.ReactNode }) {
-  return <div className={festive.variable}>{children}</div>;
+  return (
+    <div translate="no" className={`notranslate ${festive.variable}`}>
+      {children}
+    </div>
+  );
 }

@@ -47,8 +47,9 @@ export interface Doc {
  * changes. Should the rules of the database refuse, the server is asked now
  * and then instead: slower, and only for what is new, because every look costs
  * the free plan something. (When the free plan is used up, nothing is asked.)
+ * `awaited`: whether anything can be new at all.
  */
-export function watch(at: { board: string; code: string }, what: 'groups' | 'links', only: { field: 'seat' | 'viewer'; is: string } | null, tell: (docs: Doc[]) => void): () => void {
+export function watch(at: { board: string; code: string }, what: 'groups' | 'links', only: { field: 'seat' | 'viewer'; is: string } | null, tell: (docs: Doc[]) => void, awaited?: () => boolean): () => void {
   let over = false;
   let timer = 0;
   let stop = () => {};
@@ -57,6 +58,10 @@ export function watch(at: { board: string; code: string }, what: 'groups' | 'lin
   let since = 0;
   let looks = 0;
   const look = async () => {
+    if (awaited && !awaited()) {
+      timer = window.setTimeout(() => void look(), 5000);
+      return;
+    }
     // Now and then everything, for groups that were taken away.
     const all = only !== null || looks % 12 === 0;
     looks++;
@@ -72,7 +77,7 @@ export function watch(at: { board: string; code: string }, what: 'groups' | 'lin
     } catch {
       // No internet: the next look may work.
     }
-    if (!over) timer = window.setTimeout(() => void look(), looks < 15 || what === 'groups' ? 10_000 : 60_000);
+    if (!over) timer = window.setTimeout(() => void look(), awaited ? 5000 : looks < 15 || what === 'groups' ? 10_000 : 60_000);
   };
 
   if (isFirebaseConfigured) {

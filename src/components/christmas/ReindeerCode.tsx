@@ -326,7 +326,7 @@ export default function ReindeerCode() {
 
       <div className="grid flex-1 gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         {/* The live TV shows the map and not the orders: they are the answer for the other groups. */}
-        <div data-tv-view="" className="flex flex-col gap-3">
+        <div data-tv-view="" className="flex flex-col gap-3 self-start">
           <p aria-live="polite" className={`min-h-[3.5rem] rounded-2xl px-4 py-3 text-center font-festive text-lg font-medium leading-snug ${result && result !== 'home' ? 'bg-[#7A1F33]' : result === 'home' ? 'bg-[#1E7A4B]' : 'bg-white/10'}`}>
             {say}
           </p>
