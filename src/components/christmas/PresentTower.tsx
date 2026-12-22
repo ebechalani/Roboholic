@@ -3,7 +3,7 @@
 /** Present Tower (all ages): drop each present on the one below. What hangs over falls off. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { TOWER_LEVELS, TOWER_W, drop, newTower, slideX, towerHeight, type TowerLevel, type TowerState } from '@/lib/christmas/tower';
-import { Button, COLOURS, Choice, Confetti, quick, useRest } from './kit';
+import { Button, COLOURS, Choice, Confetti, anyFinger, useRest } from './kit';
 import { sfx } from './sound';
 import { GOALS, steps } from '@/lib/christmas/tv';
 import { useAward, useStatus } from './tv/onair';
@@ -154,7 +154,7 @@ export default function PresentTower() {
             ) : (
               <p className="text-lg text-white [@media(max-height:30rem)]:hidden">Tap to drop the present. Three perfect drops in a row make your tower wider again.</p>
             )}
-            <Button size="big" className="[@media(max-height:30rem)]:px-3 [@media(max-height:30rem)]:text-base" {...quick(start)}>
+            <Button size="big" className="[@media(max-height:30rem)]:px-3 [@media(max-height:30rem)]:text-base" {...anyFinger(start)}>
               {phase === 'over' ? 'Next player' : 'Start'}
             </Button>
           </div>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GAMES } from '@/lib/christmas/games';
-import { BOARD_HOURS, CODE_LENGTH, EMPTY_SEAT, GOALS, GROUPS, MOST_PIC, MOST_SAID, STAR_RULES, cleanBest, cleanNews, cleanShow, digits, gridFor, isCode, isToday, readSeat, restBetween, starsOf, steps } from '@/lib/christmas/tv';
+import { BOARD_HOURS, CODE_LENGTH, EMPTY_SEAT, GOALS, GROUPS, MOST_PIC, MOST_SAID, STAR_RULES, byHand, cleanBest, cleanNews, cleanShow, digits, gridFor, isCode, isToday, readSeat, restBetween, starsOf, steps } from '@/lib/christmas/tv';
 
 describe('The groups on the live TV', () => {
   it('are twelve different animals in twelve different colours', () => {
@@ -31,6 +31,15 @@ describe('Stars', () => {
   it('count the best result of every game, and what the coach gave', () => {
     expect(starsOf({ maze: 3, quiz: 1 }, 2)).toBe(6);
     expect(starsOf({ maze: 1 }, -5)).toBe(0);
+  });
+
+  it('are never owed: after too many taps on minus, the next star is seen', () => {
+    const best = { maze: 2 };
+    let extra = 1;
+    for (let i = 0; i < 9; i++) extra = byHand(best, extra, -1);
+    expect(starsOf(best, extra)).toBe(0);
+    expect(starsOf(best, byHand(best, extra, 1))).toBe(1);
+    expect(byHand({}, 0, -1)).toBe(0);
   });
 
   it('get harder with every star', () => {

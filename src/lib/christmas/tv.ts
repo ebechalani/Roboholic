@@ -49,6 +49,9 @@ export function starsOf(best: Best, extra: number): number {
   return Math.max(0, Object.values(best).reduce((a, b) => a + b, 0) + extra);
 }
 
+/** What the coach gave, after another tap. A group never owes stars, or nobody would see the next one that it gets. */
+export const byHand = (best: Best, extra: number, add: number) => Math.max(0 - starsOf(best, 0), Math.min(999, extra + add));
+
 type Steps = readonly [number, number, number];
 
 /** How many of these steps were reached: `steps(12, [5, 10, 20])` is 2. */

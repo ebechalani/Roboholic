@@ -50,8 +50,9 @@ export default function SantaMaze() {
   const [parties, setParties] = useState(0);
   const svg = useRef<SVGSVGElement>(null);
   useStill(svg);
-  /** The finger that Santa follows. */
-  const finger = useRef<number | null>(null);
+  /** The fingers on the maze: where each of them came down, and how far away from there it has been. Santa follows one of them. */
+  const fingers = useRef(new Map<number, { x: number; y: number; far: number }>());
+  const leader = useRef<number | null>(null);
   // Fingers and keys can be faster than the drawing: the walk itself is always up to date here.
   const latest = useRef(walk);
 
@@ -116,7 +117,7 @@ export default function SantaMaze() {
   useStatus(done ? `Home in ${clock(seconds)}` : got.length < maze.gifts.length ? `${got.length} of ${maze.gifts.length} presents` : 'On the way home', got.length + (done ? 1 : 0), maze.gifts.length + 1);
   useAward('maze', done, Object.keys(MAZE_LEVELS).indexOf(level) + 1, `finished the ${MAZE_LEVELS[level].label.toLowerCase()} maze in ${clock(seconds)}`);
   // The arrow that brought Santa home is where "Next maze" appears.
-  const { resting } = useRest(done ? 'home' : 'walking', 900);
+  const { resting } = useRest(done ? 'home' : 'walking', 1500);
   /** Column and row under a finger. */
   const at = (e: ReactPointerEvent): [number, number] => {
     const box = svg.current!.getBoundingClientRect();
@@ -126,7 +127,8 @@ export default function SantaMaze() {
   };
   const point = ([col, row]: [number, number]) => go(follow(latest.current.maze, latest.current.here, row * maze.cols + col));
   const letGo = (e: ReactPointerEvent) => {
-    if (finger.current === e.pointerId) finger.current = null;
+    fingers.current.delete(e.pointerId);
+    if (leader.current === e.pointerId) leader.current = null;
   };
   const middle = (c: number) => ({ x: (c % maze.cols) * S + S / 2, y: Math.floor(c / maze.cols) * S + S / 2 });
   const missing = maze.gifts.length - got.length;
@@ -160,14 +162,21 @@ export default function SantaMaze() {
           onPointerDown={(e) => {
             const [col, row] = at(e);
             const { here } = latest.current;
-            // A second touch is the hand that comes to rest on the glass, unless it is on Santa or right next to him.
-            if (finger.current !== null && Math.max(Math.abs((here % maze.cols) - col), Math.abs(Math.floor(here / maze.cols) - row)) > 1) return;
-            finger.current = e.pointerId;
             e.currentTarget.setPointerCapture(e.pointerId);
+            fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY, far: 0 });
+            // A second touch is the hand that comes to rest on the glass, unless it is on Santa or right next to him.
+            if (leader.current !== null && Math.max(Math.abs((here % maze.cols) - col), Math.abs(Math.floor(here / maze.cols) - row)) > 1) return;
+            leader.current = e.pointerId;
             point([col, row]);
           }}
           onPointerMove={(e) => {
-            if (finger.current === e.pointerId) point(at(e));
+            const mine = fingers.current.get(e.pointerId);
+            if (!mine) return;
+            mine.far = Math.max(mine.far, Math.hypot(e.clientX - mine.x, e.clientY - mine.y));
+            // Sometimes the hand was there first. It rests, so the finger soon comes farther.
+            const first = leader.current === null ? undefined : fingers.current.get(leader.current);
+            if (first && mine.far > first.far + 40) leader.current = e.pointerId;
+            if (leader.current === e.pointerId) point(at(e));
           }}
           onPointerUp={letGo}
           onPointerCancel={letGo}

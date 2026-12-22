@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Minus, Plus, RotateCcw, Wind } from 'lucide-react';
 import { BALL, CANNON_FIELD, CANNON_LEVELS, COAL, MUZZLE, STEP, shoot, type Spot } from '@/lib/christmas/cannon';
-import { Button, Confetti, quick } from './kit';
+import { Button, Confetti, anyFinger, quick } from './kit';
 import { sfx } from './sound';
 import { useAward, useStatus } from './tv/onair';
 
@@ -219,7 +219,7 @@ export default function SnowballCannon() {
       <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:gap-5">
         <Dial label="Angle" unit="°" value={angle} min={5} max={85} onChange={setAngle} />
         {/* On a phone right under the picture, or it is below the edge. */}
-        <Button look="berry" size="big" className="order-first sm:order-none" disabled={phase !== 'aim'} {...quick(shootNow)}>
+        <Button look="berry" size="big" className="order-first sm:order-none" disabled={phase !== 'aim'} {...anyFinger(shootNow)}>
           Fire!
         </Button>
         <Dial label="Power" unit="%" value={power} min={WEAKEST} max={100} onChange={setPower} />

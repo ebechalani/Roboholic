@@ -67,23 +67,36 @@ export function Button({
   );
 }
 
+/** A key that is held down counts once. */
+const once = (e: ReactKeyboardEvent) => {
+  if (e.repeat) e.preventDefault();
+};
+
 /**
  * For a button that is hit in a hurry: `<Button {...quick(fire)}>`. It works as
  * soon as the finger comes down, also while another finger rests on the glass
  * (a tablet then sends no click at all). A click without a pointer is the
- * keyboard, and a key that is held down counts once. No menu opens on it.
+ * keyboard. No menu opens on it.
+ * `act` gets the time of the finger: a slow tablet tells of it later.
  */
-export const quick = (act: () => void) => ({
+export const quick = (act: (at: number) => void) => ({
   onPointerDown: (e: PointerEvent) => {
-    if (e.button === 0) act();
+    if (e.button === 0) act(e.timeStamp);
   },
   onClick: (e: MouseEvent) => {
-    if (e.detail === 0) act();
+    if (e.detail === 0) act(e.timeStamp);
   },
-  onKeyDown: (e: ReactKeyboardEvent) => {
-    if (e.repeat) e.preventDefault();
-  },
+  onKeyDown: once,
   onContextMenu: (e: MouseEvent) => e.preventDefault(),
+});
+
+/** Also works while another finger rests on the glass, but there is no hurry: somebody who pushes the page up on this button does not press it. */
+export const anyFinger = (act: () => void) => ({
+  onClick: act,
+  onPointerDown: (e: PointerEvent) => {
+    if (!e.isPrimary) act();
+  },
+  onKeyDown: once,
 });
 
 /** Seconds that a HoldButton wants to be held. */
@@ -348,10 +361,11 @@ export function useRest(scene: string, ms = 700): { calm: boolean; resting: stri
 
 /**
  * Whether this is the key with that letter: by its place or by what it types.
- * On a laptop set to Arabic or French another letter lives there.
+ * On a laptop set to Arabic or French another letter lives there, and on a
+ * French keyboard the A is printed where others have the Q.
  */
 export function isKey(e: KeyboardEvent, letter: string): boolean {
-  return e.code === `Key${letter}` || e.key.toUpperCase() === letter;
+  return e.code === `Key${letter}` || e.key.toUpperCase() === letter || (letter === 'A' && e.code === 'KeyQ');
 }
 
 /** 754 → '12:34'. */

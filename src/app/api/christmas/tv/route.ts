@@ -10,6 +10,7 @@ import {
   MOST_PIC,
   MOST_SAID,
   MOST_STARS,
+  byHand,
   cleanBest,
   cleanNews,
   cleanShow,
@@ -321,8 +322,9 @@ async function stars(db: Firestore, board: Board, group: GroupId, add: unknown) 
   const now = Date.now();
   await db.runTransaction(async (t) => {
     const old = (await t.get(ref)).data();
-    if (!old) t.set(ref, { ...EMPTY_SEAT, extra: Math.max(0, more), seen: now, at: now });
-    else t.update(ref, { extra: Math.max(-99, Math.min(999, readSeat(old).extra + more)), at: now });
+    const { best, extra } = old ? readSeat(old) : EMPTY_SEAT;
+    if (!old) t.set(ref, { ...EMPTY_SEAT, extra: byHand(best, extra, more), seen: now, at: now });
+    else t.update(ref, { extra: byHand(best, extra, more), at: now });
   });
   return NextResponse.json({ ok: true });
 }

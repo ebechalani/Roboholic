@@ -76,10 +76,9 @@ export default function ReindeerRace() {
   }, [phase]);
 
   const gallop = useCallback(
-    (player: number) => {
-      const now = performance.now();
-      if (phase !== 'racing' || player >= latest.current.places.length || now - lastTap.current[player] < FASTEST) return;
-      lastTap.current[player] = now;
+    (player: number, at: number) => {
+      if (phase !== 'racing' || player >= latest.current.places.length || at - lastTap.current[player] < FASTEST) return;
+      lastTap.current[player] = at;
       const { state, result } = tap(latest.current, player);
       if (result === 'nothing') return;
       show(state);
@@ -99,7 +98,7 @@ export default function ReindeerRace() {
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       const player = KEYS.findIndex((k) => isKey(e, k));
-      if (player >= 0 && !e.repeat) gallop(player);
+      if (player >= 0 && !e.repeat) gallop(player, e.timeStamp);
     };
     window.addEventListener('keydown', down);
     return () => window.removeEventListener('keydown', down);
@@ -174,7 +173,7 @@ export default function ReindeerRace() {
             <button
               key={TEAMS[i].name}
               type="button"
-              {...quick(() => gallop(i))}
+              {...quick((at) => gallop(i, at))}
               className="flex h-[clamp(7rem,26vh,13rem)] touch-none flex-col items-center justify-center rounded-3xl font-festive text-xl font-bold shadow-xl active:scale-[0.97] focus:outline-none focus-visible:ring-4 focus-visible:ring-white sm:text-4xl"
               style={{ background: TEAMS[i].colour, color: TEAMS[i].ink }}
             >
