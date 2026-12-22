@@ -125,7 +125,7 @@ export default function ReindeerRace() {
       </p>
       <ul className="w-full space-y-2" aria-label="The race track">
         {race.places.map((place, i) => (
-          <li key={TEAMS[i].name} className="relative h-[clamp(3.25rem,9vh,5.5rem)] overflow-hidden rounded-2xl bg-[#EAF3FF]" style={{ borderLeft: `10px solid ${TEAMS[i].colour}` }}>
+          <li key={TEAMS[i].name} className="relative h-16 h-[clamp(3.25rem,9vh,5.5rem)] overflow-hidden rounded-2xl bg-[#EAF3FF]" style={{ borderLeft: `10px solid ${TEAMS[i].colour}` }}>
             <span className="sr-only">
               {TEAMS[i].name}: {Math.round((place / RACE_LENGTH) * 100)} of 100
             </span>
@@ -136,7 +136,7 @@ export default function ReindeerRace() {
             <span aria-hidden="true" className="absolute inset-y-0 right-12 w-3" style={{ background: 'repeating-linear-gradient(0deg,#14213D 0 7px,#FFFFFF 7px 14px)' }} />
             <span
               aria-hidden="true"
-              className="absolute top-1/2 text-[clamp(2.25rem,6.5vh,3.75rem)] leading-none transition-[left] duration-100 motion-reduce:transition-none"
+              className="absolute top-1/2 text-[2.75rem] text-[clamp(2.25rem,6.5vh,3.75rem)] leading-none transition-[left] duration-100 motion-reduce:transition-none"
               style={{ left: `calc((100% - 4.25rem) * ${place / RACE_LENGTH})`, transform: 'translateY(-50%) scaleX(-1)' }}
             >
               🦌
@@ -174,7 +174,7 @@ export default function ReindeerRace() {
               key={TEAMS[i].name}
               type="button"
               {...quick((at) => gallop(i, at))}
-              className="flex h-[clamp(7rem,26vh,13rem)] touch-none flex-col items-center justify-center rounded-3xl font-festive text-xl font-bold shadow-xl active:scale-[0.97] focus:outline-none focus-visible:ring-4 focus-visible:ring-white sm:text-4xl"
+              className="flex h-40 h-[clamp(7rem,26vh,13rem)] touch-none flex-col items-center justify-center rounded-3xl font-festive text-xl font-bold shadow-xl active:scale-[0.97] focus:outline-none focus-visible:ring-4 focus-visible:ring-white sm:text-4xl"
               style={{ background: TEAMS[i].colour, color: TEAMS[i].ink }}
             >
               {TEAMS[i].name}

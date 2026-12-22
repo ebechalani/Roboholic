@@ -196,7 +196,7 @@ export default function CandyPiano() {
                   window.setTimeout(() => release(i), 150);
                 }
               }}
-              className={`relative flex h-[clamp(9rem,34vh,15rem)] flex-1 touch-none select-none flex-col items-center justify-end rounded-[2rem] pb-4 font-festive text-white shadow-lg transition-transform duration-75 focus:outline-none focus-visible:ring-4 focus-visible:ring-white ${pressed ? 'translate-y-2 brightness-125' : ''} ${glow ? 'ring-8 ring-white' : ''}`}
+              className={`relative flex h-48 h-[clamp(9rem,34vh,15rem)] flex-1 touch-none select-none flex-col items-center justify-end rounded-[2rem] pb-4 font-festive text-white shadow-lg transition-transform duration-75 focus:outline-none focus-visible:ring-4 focus-visible:ring-white ${pressed ? 'translate-y-2 brightness-125' : ''} ${glow ? 'ring-8 ring-white' : ''}`}
               style={{ background: `repeating-linear-gradient(-38deg, ${k.colour} 0 26px, ${k.stripe} 26px 40px)` }}
             >
               <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white text-2xl font-bold sm:h-16 sm:w-16 sm:text-3xl" style={{ color: k.colour }}>

@@ -10,11 +10,13 @@ import type { Picture } from './mirror';
 /**
  * The tags of our games and their plain relatives. None of them runs, loads or
  * flashes. A test reads the games and finds new ones. (Patterns and masks are
- * not here: with one in the other in the other, a small picture takes hours.)
+ * not here: with one in the other in the other, a small picture takes hours.
+ * Nor are forms: with a field called "nextSibling" a form answers with that
+ * field, and whoever walks through the page never comes to an end.)
  */
 export const TAGS = new Set(
   (
-    'a article aside b br button caption circle code dd details div dl dt ellipse em fieldset figcaption figure footer form g h1 h2 h3 h4 header hr i img input kbd label legend li line main ' +
+    'a article aside b br button caption circle code dd details div dl dt ellipse em fieldset figcaption figure footer g h1 h2 h3 h4 header hr i img input kbd label legend li line main ' +
     'nav ol option p path polygon polyline pre rect section select small span strong sub summary sup svg table tbody td text textarea tfoot th thead time tr tspan u ul use'
   ).split(' '),
 );
@@ -27,7 +29,7 @@ function calm(style: string): string {
     .filter((rule) => {
       const [name = '', value = ''] = rule.split(':').map((part) => part.trim().toLowerCase());
       // Not every "image": older iPads write the stripes of the piano as background-image.
-      if (/url|image-set|filter|\\/i.test(rule)) return false;
+      if (/url|image-set|filter|dash|path|\\/i.test(rule)) return false;
       // A thousand soft shadows keep a TV busy for a minute. Ours is one hard edge inside a card.
       if (name.endsWith('shadow')) return value.includes('inset') && value.length < 60;
       if (name === 'animation-duration') return /^[\d.]+s$/.test(value) && parseFloat(value) >= 1;
@@ -36,13 +38,19 @@ function calm(style: string): string {
     .join(';');
 }
 
+/** The dashes of our games: a candy cane, the light that is missing, the way of a snowball. A few lines with very fine ones stop the screen. */
+export const DASHES = new Set(['2 13', '9 8', '9 11']);
+
 /** What this attribute becomes on the TV; null: nothing. */
 export function allowed(tag: string, name: string, value: string): string | null {
-  if (/^on|^(srcdoc|srcset|action|formaction|ping|autofocus|target|poster|background|is|contenteditable)$/i.test(name)) return null;
+  // (A photo called "body" would take the place of the body of its page, and a thousand blurred circles stop the screen.)
+  if (/^on|^(name|form|filter|mask|clip-path|pathlength|srcdoc|srcset|action|formaction|ping|autofocus|target|poster|background|is|contenteditable)$/i.test(name)) return null;
   if (/href$/i.test(name)) return value.startsWith('#') ? value : null;
   if (/^src$/i.test(name)) return tag === 'img' && PHOTO.test(value) ? value : null;
   if (/^style$/i.test(name)) return calm(value);
-  return /url\(/i.test(value) ? null : value;
+  if (/dasharray/i.test(name)) return DASHES.has(value) ? value : null;
+  // "\75rl(" is url( too.
+  return /url\(|\\/i.test(value) ? null : value;
 }
 
 /** Of a snowflake with 900 lines, each of them drawn twelve times. */
@@ -50,6 +58,8 @@ const MOST_PIECES = 12_000;
 const MOST_ATTRIBUTES = 40;
 /** All the copies of all the lines (`use`), as text. */
 const MOST_COPIED = 20_000_000;
+/** All the lines with dashes, as text. */
+const MOST_DASHED = 20_000;
 
 function isAttributes(v: unknown): v is Record<string, string> {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
@@ -63,6 +73,7 @@ export function isPicture(v: unknown): v is Picture {
   let pieces = 0;
   let photos = 0;
   let copied = 0;
+  let dashed = 0;
   const numbers = new Set<number>();
   /** What can be copied: how long it is. Only a line with a name of its own and nothing in it, because copies of copies have no end. */
   const originals = new Map<string, number>();
@@ -74,6 +85,12 @@ export function isPicture(v: unknown): v is Picture {
     if (typeof n !== 'number' || numbers.has(n) || typeof tag !== 'string' || (tag === 'img' && ++photos > 2)) return false;
     numbers.add(n);
     if (!isAttributes(attrs) || !Array.isArray(kids)) return false;
+    if ('stroke-dasharray' in attrs) {
+      // Not for a whole group of lines, and not for one that is a million long.
+      const line = [attrs.d, attrs.points, attrs.rx, attrs.ry].join(' ');
+      dashed += line.length;
+      if (!/^(path|polyline|ellipse)$/.test(tag) || dashed > MOST_DASHED || /(^|[^\d.])\d{5}|e/i.test(line)) return false;
+    }
     if (tag === 'use') {
       copied += originals.get(attrs.href) ?? Infinity;
       if (copied > MOST_COPIED) return false;

@@ -165,7 +165,7 @@ export default function SantaSnap() {
             key={p}
             type="button"
             {...quick(() => hit(p))}
-            className="flex h-[clamp(6rem,22vh,12rem)] touch-none flex-col items-center justify-center rounded-3xl font-festive text-3xl font-bold shadow-xl active:scale-[0.97] focus:outline-none focus-visible:ring-4 focus-visible:ring-white sm:text-4xl"
+            className="flex h-36 h-[clamp(6rem,22vh,12rem)] touch-none flex-col items-center justify-center rounded-3xl font-festive text-3xl font-bold shadow-xl active:scale-[0.97] focus:outline-none focus-visible:ring-4 focus-visible:ring-white sm:text-4xl"
             style={{ background: TEAMS[p].colour, color: TEAMS[p].ink }}
           >
             {TEAMS[p].name}

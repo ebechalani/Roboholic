@@ -36,7 +36,7 @@ export const SCREENS: Record<GameId, ComponentType> = {
 
 /** Fetch every game quietly, so they all still open when the Wi-Fi drops. */
 export function fetchAllGames(): void {
-  void Promise.allSettled([
+  const games: Promise<unknown>[] = [
     import('./TreeDecorator'),
     import('./PatternLights'),
     import('./ReindeerCode'),
@@ -54,5 +54,6 @@ export function fetchAllGames(): void {
     import('./ActOrDraw'),
     import('./PresentTower'),
     import('./SnowballCannon'),
-  ]);
+  ];
+  games.forEach((game) => void game.catch(() => undefined));
 }

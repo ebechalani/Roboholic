@@ -38,6 +38,8 @@ const viewerId = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b)
 /** Seconds until the next call when a tablet cannot be reached. Every call costs the free plan something. */
 const AGAIN = [3, 10, 30, 90, 300];
 const againAfter = (tries: number) => (tries > AGAIN.length ? CALL_AGAIN : AGAIN[tries - 1] * 1000);
+/** Three tablets, ten minutes, and never a line: in this Wi-Fi no device reaches another. Then one call is enough for each of them. */
+const HOPELESS = { seats: 3, after: 600_000 };
 
 /** Milliseconds between two pictures of a group, and between two news: whatever a tablet sends, the TV never flashes and never rings all the time. */
 const PICTURE_REST = 170;
@@ -60,6 +62,8 @@ interface Office {
   bytes(c: Caller, bytes: Uint8Array): void;
   screen(c: Caller, s: MediaStream | null): void;
   extra(id: GroupId): number;
+  /** Whether no call of this TV ever got through. */
+  hopeless(): boolean;
 }
 
 /** The line to the tablet of one group. */
@@ -67,12 +71,19 @@ class Caller {
   line: Line | null = null;
   /** The stars that came over the line. The database may get them later. */
   best: Best = {};
+  /** The tablet can have got the last call. Without internet it cannot. */
+  sent = false;
+  /** A picture that came while the TV still unpacks the one before. */
+  packed: Uint8Array | null = null;
+  unpacking = false;
   every = 200;
   private n = 0;
   private tries = 0;
   private timer = 0;
   /** When the line opened; 0 when it never did. */
   private openedAt = 0;
+  /** The tablet said that nobody looks at it now. When it is back it takes a new seat, unless the line is still there. */
+  private away = false;
   private over = false;
 
   constructor(
@@ -116,7 +127,7 @@ class Caller {
 
   /** The internet is back, or this window is in front again: do not wait until it is time. */
   hurry(): void {
-    if (this.over || this.open || !canCall()) return;
+    if (this.over || this.open || this.away || !canCall()) return;
     window.clearTimeout(this.timer);
     const line = this.line;
     this.line = null;
@@ -141,6 +152,7 @@ class Caller {
   private async call(): Promise<void> {
     if (this.over) return;
     this.openedAt = 0;
+    this.sent = false;
     const line = new Line({
       onOpen: (open) => {
         if (this.line !== line) return;
@@ -157,6 +169,7 @@ class Caller {
         this.again(this.openedAt > 0);
       },
       onMessage: (m) => {
+        this.away = m.t === 'away';
         if (m.t !== 'now') return;
         this.best = cleanBest(m.best);
         this.wall.said(this, cleanShow(m), cleanNews(m.news));
@@ -173,6 +186,7 @@ class Caller {
       this.n = Date.now();
       this.giveUpIn(25_000);
       await ask('link', { code: this.at.code, group: this.group, viewer: this.viewer, seat: this.seat, n: this.n, call });
+      this.sent = true;
     } catch (e) {
       // Without internet nothing arrives, so trying costs nothing: go on every 15 seconds.
       if (e instanceof TvError && e.status === 0) this.tries = Math.min(this.tries, 2);
@@ -195,6 +209,8 @@ class Caller {
     if (this.over) return;
     this.tries++;
     this.wall.turned(this, here);
+    if (this.away) this.tries = Math.max(this.tries, AGAIN.length);
+    else if (this.sent && this.wall.hopeless()) this.tries = AGAIN.length + 1;
     this.timer = window.setTimeout(() => void this.call(), againAfter(this.tries));
   }
 
@@ -225,6 +241,10 @@ export class Wall {
   private readonly drawnAt = new Map<GroupId, number>();
   private readonly toldAt = new Map<GroupId, number>();
   private readonly stops: (() => void)[];
+  /** The seats that no call reached, as long as no line ever opened. */
+  private readonly lost = new Set<string>();
+  private lostSince = 0;
+  private reached = false;
   private frame = 0;
   private telling = 0;
   private started = false;
@@ -235,7 +255,7 @@ export class Wall {
     private readonly withScreens: boolean,
     private readonly on: { change(views: View[]): void; news(id: GroupId, news: News): void },
   ) {
-    this.stops = [watch(at, 'groups', null, (docs) => this.groups(docs))];
+    this.stops = [watch(at, 'groups', null, (docs, complete) => this.groups(docs, complete))];
     if (!withScreens) return;
     this.stops.push(
       watch(
@@ -254,9 +274,13 @@ export class Wall {
     });
   }
 
-  private readonly hurry = () => {
+  private readonly hurry = (e: Event) => {
+    // This can be another Wi-Fi now, and a better one.
+    if (e.type === 'online') this.lost.clear();
     if (document.visibilityState === 'visible') this.callers.forEach((c) => c.hurry());
   };
+
+  private readonly hopeless = () => !this.reached && this.lost.size >= HOPELESS.seats && Date.now() - this.lostSince > HOPELESS.after;
 
   /** `off`: the board is gone, and the tablets should know it at once. */
   stop(off = false): void {
@@ -299,7 +323,7 @@ export class Wall {
 
   // ── What the database says ──
 
-  private groups(docs: readonly Doc[]): void {
+  private groups(docs: readonly Doc[], complete: boolean): void {
     const here = new Set<GroupId>();
     for (const doc of docs) {
       const id = groupById(doc.id)?.id;
@@ -321,13 +345,13 @@ export class Wall {
       if (old && seat.seat !== old.seat) this.forget(id);
       if (seat.seen !== old?.seen && !this.callers.get(id)?.open) this.does(id, { game: seat.game, line: seat.line, done: seat.done, of: seat.of });
       if (this.withScreens && seat.seat && !seat.left && !this.callers.has(id)) {
-        this.callers.set(id, new Caller(this.at, this.viewer, id, seat.seat, { turned: this.turned, said: this.said, bytes: this.bytes, screen: this.screen, extra: (g) => this.seats.get(g)?.extra ?? 0 }));
+        this.callers.set(id, new Caller(this.at, this.viewer, id, seat.seat, { turned: this.turned, said: this.said, bytes: this.bytes, screen: this.screen, hopeless: this.hopeless, extra: (g) => this.seats.get(g)?.extra ?? 0 }));
       } else if (old && old.extra !== seat.extra) this.callers.get(id)?.want();
 
-      // What happened before this TV was switched on is not news.
+      // What happened before this TV was switched on is not news, also when the TV still knew an older board.
       if (!this.started && seat.news) this.told.set(id + seat.seat, seat.news.n);
       this.tell(id, seat.seat, seat.news);
-      const more = old ? seat.extra - old.extra : 0;
+      const more = old && this.started ? seat.extra - old.extra : 0;
       if (more > 0) this.on.news(id, { n: Date.now(), text: more === 1 ? 'got a star from the coach' : `got ${more} stars from the coach`, stars: more });
       if (seat.pic && seat.pic !== old?.pic && !this.callers.get(id)?.open) void this.slowPicture(id, seat);
     }
@@ -341,7 +365,7 @@ export class Wall {
       this.screens.delete(id);
       this.allowed.delete(id);
     });
-    this.started = true;
+    this.started ||= complete;
     this.changed();
   }
 
@@ -373,6 +397,11 @@ export class Wall {
   private readonly turned = (c: Caller, here: boolean) => {
     if (this.callers.get(c.group) !== c) return;
     if (here) this.lastHeard.set(c.group, Date.now());
+    if (here) this.reached = true;
+    else if (c.sent) {
+      if (this.lost.size === 0) this.lostSince = Date.now();
+      this.lost.add(c.seat);
+    }
     this.changed();
   };
 
@@ -384,15 +413,30 @@ export class Wall {
     this.changed();
   };
 
-  private readonly bytes = (c: Caller, bytes: Uint8Array) => {
-    const line = c.line;
-    unpack(bytes)
-      .then((text) => {
-        if (this.callers.get(c.group) !== c) return;
+  /**
+   * One picture after the other, and only the last of those that come in the
+   * meantime. A tablet waits for a word before it sends the next one: a
+   * thousand small packs at once are no game, and would stop the TV.
+   */
+  private readonly bytes = async (c: Caller, bytes: Uint8Array) => {
+    c.packed = bytes;
+    if (c.unpacking) return;
+    c.unpacking = true;
+    while (c.packed && this.callers.get(c.group) === c) {
+      const line = c.line;
+      const packed = c.packed;
+      c.packed = null;
+      try {
+        const text = await unpack(packed);
+        if (this.callers.get(c.group) !== c) break;
         this.lastHeard.set(c.group, Date.now());
         this.enqueue(c.group, readPicture(text), line);
-      })
-      .catch(() => line?.send({ t: 'drawn' }));
+      } catch {
+        line?.send({ t: 'drawn' });
+      }
+      await new Promise((go) => window.setTimeout(go, PICTURE_REST / 2));
+    }
+    c.unpacking = false;
   };
 
   private readonly screen = (c: Caller, s: MediaStream | null) => {

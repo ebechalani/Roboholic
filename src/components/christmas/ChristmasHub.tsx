@@ -109,7 +109,8 @@ export default function ChristmasHub() {
     const code = new URLSearchParams(search).get('tv');
     if (code) window.history.replaceState(null, '', pathname + hash);
     if (code && !hasPlace(code)) setTv(code);
-    else void comeBack();
+    // Meanwhile the coach may have taken this tablet off: then it can take an animal again.
+    else void comeBack().then(() => code && !hasPlace(code) && setTv(code));
   }, []);
 
   useEffect(() => {

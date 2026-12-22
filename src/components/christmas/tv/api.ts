@@ -47,9 +47,16 @@ export interface Doc {
  * changes. Should the rules of the database refuse, the server is asked now
  * and then instead: slower, and only for what is new, because every look costs
  * the free plan something. (When the free plan is used up, nothing is asked.)
+ * `complete`: false for what this browser still knew from the last time.
  * `awaited`: whether anything can be new at all.
  */
-export function watch(at: { board: string; code: string }, what: 'groups' | 'links', only: { field: 'seat' | 'viewer'; is: string } | null, tell: (docs: Doc[]) => void, awaited?: () => boolean): () => void {
+export function watch(
+  at: { board: string; code: string },
+  what: 'groups' | 'links',
+  only: { field: 'seat' | 'viewer'; is: string } | null,
+  tell: (docs: Doc[], complete: boolean) => void,
+  awaited?: () => boolean,
+): () => void {
   let over = false;
   let timer = 0;
   let stop = () => {};
@@ -72,7 +79,7 @@ export function watch(at: { board: string; code: string }, what: 'groups' | 'lin
         if (all) found.clear();
         docs.forEach((d) => found.set(d.id, d));
         since = now - 2000;
-        tell(Array.from(found.values()));
+        tell(Array.from(found.values()), true);
       }
     } catch {
       // No internet: the next look may work.
@@ -86,7 +93,12 @@ export function watch(at: { board: string; code: string }, what: 'groups' | 'lin
       try {
         stop = onSnapshot(
           only ? query(all, where(only.field, '==', only.is)) : all,
-          (snapshot) => tell(snapshot.docs.map((d) => ({ id: d.id, data: d.data() }))),
+          { includeMetadataChanges: true },
+          (snapshot) =>
+            tell(
+              snapshot.docs.map((d) => ({ id: d.id, data: d.data() })),
+              !snapshot.metadata.fromCache,
+            ),
           (e: FirestoreError) => {
             if (over) return;
             if (e.code === 'permission-denied') void look();

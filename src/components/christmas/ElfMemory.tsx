@@ -130,7 +130,7 @@ export default function ElfMemory() {
                   className="absolute inset-0 flex items-center justify-center rounded-2xl bg-xmas-cream shadow-md [-webkit-backface-visibility:hidden] [backface-visibility:hidden] [transform:rotateY(180deg)]"
                   style={owner !== undefined && teams > 1 ? { boxShadow: `inset 0 0 0 6px ${TEAMS[owner].colour}` } : undefined}
                 >
-                  <span className={`text-[clamp(1.9rem,min(9vw,9vh),4.5rem)] leading-none ${owner !== undefined ? 'opacity-60' : ''}`} aria-hidden="true">
+                  <span className={`text-[2.5rem] text-[clamp(1.9rem,min(9vw,9vh),4.5rem)] leading-none ${owner !== undefined ? 'opacity-60' : ''}`} aria-hidden="true">
                     {card.picture.emoji}
                   </span>
                 </span>
@@ -140,7 +140,7 @@ export default function ElfMemory() {
         })}
       </div>
       {finished ? (
-        <div className="flex flex-col items-center gap-3 text-center">
+        <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-3 text-center">
           <p className="font-festive text-3xl font-bold">{teams > 1 ? winnerText(scores) : `All found, in ${tries} tries!`}</p>
           <div className="flex flex-wrap justify-center gap-2">
             <Button onClick={start}>Play again</Button>

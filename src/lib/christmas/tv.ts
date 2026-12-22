@@ -242,6 +242,8 @@ export const ONE_BOARD = 0.75;
  */
 export const FOR_PICTURES = 0.6;
 export const STOP_PICTURES = 0.8;
+/** From here on no TV calls a tablet any more: what is left belongs to the stars and to groups that come in. */
+export const STOP_CALLS = 0.92;
 const CAMP_DAY = 5 * 3_600_000;
 /** A TV that reaches no tablet directly calls again after a few seconds, then minutes, and then so often. */
 export const CALL_AGAIN = 20 * 60_000;
@@ -278,11 +280,10 @@ export const digits = (typed: string) => typed.replace(/[\u0660-\u0669\u06F0-\u0
 
 /** For the coach, when a tablet and a TV cannot reach each other directly. */
 export const SLOW_TIPS: readonly string[] = [
-  'Are both in the same Wi-Fi? A guest Wi-Fi often keeps devices apart.',
-  'Did the browser ask about devices on your local network? The answer must be Allow. After Block: tap the sign left of the address and allow it there.',
+  'Are both in the same Wi-Fi? A guest Wi-Fi often keeps devices apart: then use the hotspot of one phone for the TV and the tablets.',
+  'The browser asks about devices on your local network: the answer must be Allow. After Block: tap the sign left of the address.',
   'Android with Chrome: Settings, Apps, Chrome, Permissions, allow “Nearby devices”.',
   'iPad: use Safari, or allow Chrome in Settings, Privacy & Security, Local Network.',
-  'Still slow? Connect the TV and the tablets to the hotspot of one phone.',
 ];
 
 /** Columns and rows for so many groups on a wide screen. */

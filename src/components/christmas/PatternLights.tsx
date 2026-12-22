@@ -76,7 +76,7 @@ const TREE_LIGHTS = [
 /** The tree on the side: one light for every right answer, and the star at the end. */
 function ProgressTree({ done }: { done: number }) {
   return (
-    <svg viewBox="0 0 200 215" className="mx-auto block h-[clamp(6rem,20vh,13rem)]" role="img" aria-label={`${done} of ${ROUNDS} lights are on`}>
+    <svg viewBox="0 0 200 215" className="mx-auto block h-36 h-[clamp(6rem,20vh,13rem)]" role="img" aria-label={`${done} of ${ROUNDS} lights are on`}>
       <rect x={90} y={186} width={20} height={24} fill="#7A4A1E" />
       <path d="M100 95 L172 192 H28 Z" fill="#14623B" />
       <path d="M100 58 L156 142 H44 Z" fill="#1B7747" />
@@ -138,7 +138,7 @@ export default function PatternLights() {
 
   const width = round.bulbs.length * 84;
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-[clamp(0.75rem,2.5vh,1.5rem)]">
+    <div className="flex flex-1 flex-col items-center justify-center gap-4 gap-[clamp(0.75rem,2.5vh,1.5rem)]">
       <Confetti burst={parties} />
       <ProgressTree done={n + (solved ? 1 : 0)} />
       {finished ? (
@@ -181,7 +181,7 @@ export default function PatternLights() {
                   className="rounded-3xl bg-white/10 p-2 ring-1 ring-inset ring-white/25 transition-opacity hover:bg-white/20 focus:outline-none focus-visible:ring-4 focus-visible:ring-white disabled:hover:bg-white/10"
                   style={{ opacity: no ? 0.25 : 1 }}
                 >
-                  <svg viewBox="-45 -50 90 100" className="block h-[clamp(4.25rem,min(18vh,23vw),8rem)] w-[clamp(4.25rem,min(18vh,23vw),8rem)]" aria-hidden="true">
+                  <svg viewBox="-45 -50 90 100" className="block h-20 w-20 h-[clamp(4.25rem,min(18vh,23vw),8rem)] w-[clamp(4.25rem,min(18vh,23vw),8rem)]" aria-hidden="true">
                     <Bulb id={c} dark={no} />
                   </svg>
                 </button>

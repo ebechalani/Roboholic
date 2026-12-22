@@ -82,13 +82,15 @@ function copy(node: Node): Twig | null {
     // What is typed is nobody else's business, and it may be the answer.
     attrs.value = '•'.repeat(Math.min(12, el.value.length));
   }
-  if (el.hasAttribute('data-tv-hide')) return [numberOf(el), el.localName, attrs, ['🤫']];
+  // The TV builds no forms (see guard.ts), and there is nothing to send on a TV.
+  const tag = el.localName === 'form' ? 'div' : el.localName;
+  if (el.hasAttribute('data-tv-hide')) return [numberOf(el), tag, attrs, ['🤫']];
   const kids: Twig[] = [];
   el.childNodes.forEach((child) => {
     const twig = copy(child);
     if (twig !== null) kids.push(twig);
   });
-  return [numberOf(el), el.localName, attrs, kids];
+  return [numberOf(el), tag, attrs, kids];
 }
 
 /**

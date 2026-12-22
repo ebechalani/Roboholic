@@ -105,17 +105,27 @@ export function useAward(game: GameId, finished: boolean, result: number | strin
   }, [game, finished, playing]);
 }
 
-/** The same for a game without an end: stars at these steps, each of them once. After a new start (0) they count again. */
+/**
+ * The same for a game without an end: stars at these steps, each of them once.
+ * After a new start (0) they count again. A group that goes on with the tree of
+ * the group before gets only the steps that it makes itself.
+ */
 export function useSteps(game: GameId, value: number, at: readonly [number, number, number], text: string): void {
-  const playing = useOnAir().state !== 'off';
+  const { state, group } = useOnAir();
+  const player = state === 'off' ? undefined : group?.id;
   const most = useRef(0);
+  const others = useRef(0);
+  const last = useRef(player);
   const reached = steps(value, at);
   useEffect(() => {
-    if (value === 0) most.current = 0;
-    if (!playing || reached <= most.current) return;
+    if (value === 0) most.current = others.current = 0;
+    if (!player) return;
+    if (last.current && last.current !== player) others.current = most.current;
+    last.current = player;
+    if (reached <= most.current) return;
     most.current = reached;
-    award(game, reached, text);
-  }, [game, value, reached, text, playing]);
+    award(game, reached - others.current, text);
+  }, [game, value, reached, text, player]);
 }
 
 // ── The place on the TV ──────────────────────────────────────────
@@ -139,11 +149,15 @@ interface Place {
 
 const STORE = 'xmas-tv-place';
 
+/** Whether its board is still open, and not the one of yesterday. */
+function lasts({ closes, skew }: Place): boolean {
+  return closes - skew > Date.now() && isToday(closes - skew);
+}
+
 function stored(): Place | null {
   try {
     const p = JSON.parse(window.localStorage.getItem(STORE) ?? 'null') as Place | null;
-    const closes = p ? p.closes - p.skew : 0;
-    return p && closes > Date.now() && isToday(closes) && groupById(p.group) ? p : null;
+    return p && lasts(p) && groupById(p.group) ? p : null;
   } catch {
     return null;
   }
@@ -196,7 +210,9 @@ class Station {
   private readonly stopWatching: () => void;
   private readonly eyes: MutationObserver;
   private readonly beat: number;
+  private readonly night: number;
   private sayTimer = 0;
+  private saying = false;
   private telling = 0;
   private pending = false;
   private urgent = false;
@@ -224,6 +240,8 @@ class Station {
     document.addEventListener('visibilitychange', this.seen);
     window.addEventListener('online', this.seen);
     this.beat = window.setInterval(this.tick, 50);
+    // A tablet can stay on all night, and then its TV is gone.
+    this.night = window.setInterval(() => lasts(this.place) || end(''), 60_000);
   }
 
   stop(): void {
@@ -238,6 +256,7 @@ class Station {
     document.removeEventListener('visibilitychange', this.seen);
     window.removeEventListener('online', this.seen);
     window.clearInterval(this.beat);
+    window.clearInterval(this.night);
     window.clearTimeout(this.sayTimer);
     window.clearTimeout(this.telling);
     this.screen?.getTracks().forEach((t) => t.stop());
@@ -307,12 +326,17 @@ class Station {
       window.clearTimeout(this.sayTimer);
       this.sayTimer = 0;
     }
-    if (this.over || this.sayTimer) return;
+    // One at a time: say() looks at its end whether there is more.
+    if (this.over || this.sayTimer || this.saying) return;
     const rest = this.urgent ? 2500 : this.rest;
     this.sayTimer = window.setTimeout(() => void this.say(), Math.max(this.urgent ? 250 : 1200, this.lastSaid + rest - performance.now()));
   }
 
   private async say(): Promise<void> {
+    if (this.saying) return this.write(true);
+    window.clearTimeout(this.sayTimer);
+    this.sayTimer = 0;
+    this.saying = true;
     this.pending = false;
     this.urgent = false;
     this.lastSaid = performance.now();
@@ -328,9 +352,12 @@ class Station {
         // Then only the result goes out.
       }
       if (pic.length > MOST_PIC) pic = '';
+      if (this.over) return;
     }
     try {
       const answer = await ask<{ extra: number; rest: number }>('say', { code, group, seat, key, slow, ...show, best, news, ...(pic ? { pic } : {}) });
+      // Meanwhile this tablet left, and maybe it plays for another group.
+      if (this.over) return;
       this.rest = answer.rest;
       this.extra(answer.extra);
       if (air.state === 'waiting') change({ state: 'on' });
@@ -341,7 +368,7 @@ class Station {
       this.rest = Math.max(8000, e instanceof TvError ? Number(e.data.rest) || 0 : 0);
       this.pending = true;
     }
-    this.sayTimer = 0;
+    this.saying = false;
     if (this.pending && !this.over) this.write(false);
   }
 
@@ -507,10 +534,13 @@ class Station {
     if (document.visibilityState !== 'visible') {
       // The Wi-Fi can be back before somebody unlocks the screen: that is not when it went away.
       this.awayAt ||= now;
+      // Nobody has to call a dark tablet: it comes in again by itself. (With a shared window the page is hidden all the time.)
+      if (!this.screen) this.tvs.forEach((tv) => tv.line.send({ t: 'away' }));
       return;
     }
     const away = this.awayAt ? now - this.awayAt : Infinity;
     this.awayAt = 0;
+    this.tellAll();
     if (away < 5000) return;
     // A TV that is still there says something every four seconds.
     window.setTimeout(() => {
@@ -568,17 +598,25 @@ export const hasPlace = (code: string) => stored()?.code === code;
 /** After a reload: take the same place again. */
 export async function comeBack(): Promise<void> {
   const place = stored();
-  if (!place) return;
+  if (!place) {
+    // This page was open all night: its TV is gone. (Where nothing can be stored, the place lasts as long as the page.)
+    if (air.state !== 'off' && !(station && lasts(station.place))) end('');
+    return;
+  }
   window.clearTimeout(coming);
   station?.stop();
   station = null;
   change({ ...OFF, state: 'waiting', group: groupById(place.group)!, code: place.code, stars: starsOf(place.best, place.extra) });
-  try {
-    const { code, group } = place;
-    const answer = await ask<Pick<Place, 'board' | 'lineKey' | 'closes' | 'seat' | 'key' | 'best' | 'extra'> & { now: number }>('join', { code, group, key: place.key });
+  const { code, group } = place;
+  /** Somebody can press "leave" while we ask, and even take another animal. */
+  const still = () => {
     const mine = stored();
+    return mine?.code === code && mine.group === group ? mine : null;
+  };
+  try {
+    const answer = await ask<Pick<Place, 'board' | 'lineKey' | 'closes' | 'seat' | 'key' | 'best' | 'extra'> & { now: number }>('join', { code, group, key: place.key });
+    const mine = still();
     if (!mine) {
-      // Somebody pressed "leave" while we were asking.
       void goodbye({ code, group, seat: answer.seat, key: answer.key, best: place.best });
       return;
     }
@@ -589,6 +627,7 @@ export async function comeBack(): Promise<void> {
     const now = begin({ ...mine, board: answer.board, lineKey: answer.lineKey, closes: answer.closes, seat: answer.seat, key: answer.key, extra: answer.extra, best, skew: answer.now - Date.now() });
     if (starsOf(best, 0) > there) now.save();
   } catch (e) {
+    if (!still()) return;
     if (e instanceof TvError && (e.status === 404 || e.status === 410)) end(e.status === 404 ? '' : e.message);
     else coming = window.setTimeout(() => void comeBack(), 10_000);
   }

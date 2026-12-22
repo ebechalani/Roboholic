@@ -11,7 +11,7 @@ import { HINT_MINUTES, ROOMS, STORY, opens, tidyAnswer, type EscapeSet } from '@
 import { Button, Choice, Confetti, Paper, clock } from './kit';
 import PuzzleView from './PuzzleView';
 import { sfx } from './sound';
-import { award, useStatus } from './tv/onair';
+import { award, useOnAir, useStatus } from './tv/onair';
 
 const SAVE_KEY = 'rh-christmas:escape';
 
@@ -23,6 +23,8 @@ interface Game {
   /** When the time is up (hints move it closer). */
   endsAt: number;
   opened: string[];
+  /** Which group on the TV opened a lock. The next group on this tablet gets no stars for it. */
+  by: Record<string, string>;
   /** How many hints were used for each lock. */
   hints: Record<string, number>;
   /** When the last lock opened. */
@@ -34,7 +36,7 @@ function readGame(): Game | null {
   try {
     const g = JSON.parse(window.sessionStorage.getItem(SAVE_KEY) ?? 'null') as Partial<Game> | null;
     if (!g || !g.set || !(g.set in ROOMS) || typeof g.startedAt !== 'number' || typeof g.endsAt !== 'number' || !Array.isArray(g.opened)) return null;
-    return { set: g.set, cards: g.cards === true, startedAt: g.startedAt, endsAt: g.endsAt, opened: g.opened, hints: g.hints ?? {}, finishedAt: g.finishedAt ?? null };
+    return { set: g.set, cards: g.cards === true, startedAt: g.startedAt, endsAt: g.endsAt, opened: g.opened, by: g.by ?? {}, hints: g.hints ?? {}, finishedAt: g.finishedAt ?? null };
   } catch {
     return null;
   }
@@ -60,6 +62,7 @@ export default function EscapeRoom() {
   const [wrong, setWrong] = useState(0);
   const [parties, setParties] = useState(0);
   const [leaving, setLeaving] = useState(false);
+  const { group } = useOnAir();
 
   const change = (next: Game | null) => {
     setGame(next);
@@ -106,7 +109,7 @@ export default function EscapeRoom() {
             setAt(0);
             setTyped('');
             setWrong(0);
-            change({ set, cards, startedAt: start, endsAt: start + ROOMS[set].minutes * 60_000, opened: [], hints: {}, finishedAt: null });
+            change({ set, cards, startedAt: start, endsAt: start + ROOMS[set].minutes * 60_000, opened: [], by: {}, hints: {}, finishedAt: null });
             sfx.bell();
           }}
         >
@@ -160,8 +163,9 @@ export default function EscapeRoom() {
     }
     const opened = [...game.opened, lock.id];
     const all = opened.length === room.locks.length;
-    award('escape', opened.length, all ? `opened the workshop in ${clock(Math.round((Date.now() - game.startedAt) / 1000))}` : `opened ${opened.length} of ${total} locks`);
-    change({ ...game, opened, finishedAt: all ? Date.now() : null });
+    const by = { ...game.by, [lock.id]: group?.id ?? '' };
+    award('escape', opened.filter((id) => !by[id] || by[id] === group?.id).length, all ? `opened the workshop in ${clock(Math.round((Date.now() - game.startedAt) / 1000))}` : `opened ${opened.length} of ${total} locks`);
+    change({ ...game, opened, by, finishedAt: all ? Date.now() : null });
     setTyped('');
     setWrong(0);
     if (all) {

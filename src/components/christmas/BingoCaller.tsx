@@ -42,7 +42,7 @@ export default function BingoCaller() {
         <div data-tv-view="" aria-live="assertive" className="flex aspect-square w-full max-w-[min(100%,46vh)] flex-col items-center justify-center rounded-[2.5rem] bg-xmas-cream text-xmas-ink shadow-xl">
           {now ? (
             <>
-              <span key={now.id} className="animate-fade-in-up text-[clamp(6rem,24vh,13rem)] leading-none motion-reduce:animate-none" aria-hidden="true">
+              <span key={now.id} className="animate-fade-in-up text-[9rem] text-[clamp(6rem,24vh,13rem)] leading-none motion-reduce:animate-none" aria-hidden="true">
                 {now.emoji}
               </span>
               <span className="mt-[2vh] font-festive text-[min(3rem,9.5vw,7vh)] font-bold leading-tight">{now.word}</span>

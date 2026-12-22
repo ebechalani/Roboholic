@@ -428,13 +428,17 @@ function useCount(goal: number): number {
 
 /** One group after the other, without places, and then all of them together. */
 function FinalShow({ views, onClose }: { views: readonly View[]; onClose(): void }) {
-  const [list] = useState(views);
+  const [first] = useState(views);
   const [n, setN] = useState(0);
   const next = useCallback(() => setN((k) => k + 1), []);
-  return <FinalPage key={n} n={n} list={list} onNext={next} onClose={onClose} />;
+  // The coach can still give stars while the show is on, and nobody has two turns.
+  const list = [...first.map((f) => views.find((v) => v.id === f.id) ?? f), ...views.filter((v) => first.every((f) => f.id !== v.id))];
+  return <FinalPage key={n} n={n} views={list} onNext={next} onClose={onClose} />;
 }
 
-function FinalPage({ n, list, onNext, onClose }: { n: number; list: readonly View[]; onNext(): void; onClose(): void }) {
+function FinalPage({ n, views, onNext, onClose }: { n: number; views: readonly View[]; onNext(): void; onClose(): void }) {
+  /** What counts is the moment when the page comes: a number that jumps is hard to count along. */
+  const [list] = useState(views);
   /** None: the last page, with all of them. */
   const view = n < list.length ? list[n] : null;
   const group = view && groupById(view.id)!;
@@ -512,7 +516,7 @@ function together(before: Banner | undefined, item: Item): Item | null {
 }
 
 function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
-  const { role, firebaseUser } = useAuth();
+  const { role, status, firebaseUser } = useAuth();
   const [views, setViews] = useState<View[] | null>(null);
   const [wall, setWall] = useState<Wall | null>(null);
   const [big, setBig] = useState<GroupId | null>(null);
@@ -536,7 +540,7 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
   const [now, setNow] = useState(() => Date.now());
   const [shape, setShape] = useState<'wide' | 'tall' | 'phone' | null>(null);
   const [problem, setProblem] = useState('');
-  const mayLead = Boolean(at.lead) || role === 'coach' || role === 'admin';
+  const mayLead = Boolean(at.lead) || role === 'admin' || (role === 'coach' && status === 'approved');
   const ready = shape !== null;
   const phone = shape === 'phone';
   const tall = shape === 'tall';
@@ -564,6 +568,12 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
     setWall(w);
     return () => w.stop();
   }, [at, phone, ready]);
+
+  useEffect(() => {
+    if (!problem) return;
+    const timer = window.setTimeout(() => setProblem(''), 8000);
+    return () => window.clearTimeout(timer);
+  }, [problem]);
 
   // One banner after the other, each with its confetti and its fanfare.
   const quietly = playing !== null || panel === 'show' || phone;
@@ -623,6 +633,10 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
   const stars = shown.reduce((sum, v) => sum + v.stars, 0);
   const reached = PARTIES.filter((n) => stars >= n).length;
   const one = shown.find((v) => v.id === big);
+  useEffect(() => {
+    // The big one is gone: then the others need their quick pictures again.
+    if (big !== null && views !== null && !one) setBig(null);
+  }, [big, views, one]);
   const withJoin = joining && shown.length < GROUPS.length;
   const tiles = shown.length + (withJoin ? 1 : 0);
   const grid = gridFor(tiles);
@@ -813,7 +827,7 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
                 .map((v) => {
                   const g = groupById(v.id)!;
                   return (
-                    <button key={v.id} type="button" onClick={() => setBig(v.id)} className={`flex items-center gap-[0.5em] rounded-[0.6em] px-[0.6em] py-[0.25em] font-festive text-[1.5em] font-semibold ${RING}`} style={{ background: g.colour, color: g.ink }}>
+                    <button key={v.id} type="button" onClick={() => setBig(v.id)} className={`flex items-center gap-[0.5em] rounded-[0.6em] px-[0.6em] py-[0.25em] font-festive font-semibold ${shown.length > 9 ? 'text-[1.3em]' : 'text-[1.5em]'} ${RING}`} style={{ background: g.colour, color: g.ink }}>
                       <span aria-hidden="true">{g.emoji}</span>
                       <span className="min-w-0 flex-1 truncate text-left">{g.name}</span>
                       <span className="tabular-nums">⭐ {v.stars}</span>

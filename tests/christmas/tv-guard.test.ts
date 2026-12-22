@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-import { TAGS, allowed, isPicture } from '@/components/christmas/tv/guard';
+import { DASHES, TAGS, allowed, isPicture } from '@/components/christmas/tv/guard';
 import { pack, unpack } from '@/components/christmas/tv/line';
 import { FLAKE_TURNS } from '@/lib/christmas/flake';
 import { MAZE_LEVELS } from '@/lib/christmas/maze';
@@ -66,13 +66,32 @@ describe('Pictures from a tablet', () => {
     for (const { tree } of files) each(tree, (n) => (ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && used.add(n.tagName.getText()));
     const ours = Array.from(used).filter((t) => /^[a-z]/.test(t));
     expect(ours.length).toBeGreaterThan(20);
-    // A canvas becomes a photo, and a style sheet is not part of the picture.
-    expect(ours.filter((t) => !TAGS.has(t) && t !== 'canvas' && t !== 'style')).toEqual([]);
+    // A canvas becomes a photo, a form a plain box, and a style sheet is not part of the picture.
+    expect(ours.filter((t) => !TAGS.has(t) && t !== 'canvas' && t !== 'style' && t !== 'form')).toEqual([]);
+  });
+
+  it('the dashed lines of the games stay dashed, and nothing else is', () => {
+    const ours = files.flatMap(({ tree }) => Array.from(tree.text.matchAll(/strokeDasharray=(\S+ [^"]*"|\S+)/g), (m) => m[1]));
+    expect(ours.length).toBeGreaterThan(2);
+    for (const d of ours) expect(DASHES.has(d.replace(/"/g, '')), d).toBe(true);
+    const drawn = (tag: string, attrs: Record<string, string>) => isPicture({ w: 800, h: 600, y: 0, view: [0, 0, 800, 600], html: {}, body: {}, page: [[1, 'svg', {}, [[2, tag, { 'stroke-dasharray': '9 8', ...attrs }, []]]]] });
+    expect(drawn('path', { d: 'M8 30 V-10 A14 14 0 0 0 -20 -10 V-4' })).toBe(true);
+    expect(drawn('polyline', { points: '12.5,400.0 1000.0,480.0' })).toBe(true);
+    expect(drawn('ellipse', { rx: '27', ry: '32' })).toBe(true);
+    // A million dashes, and dashes for everything inside.
+    for (const d of ['M0 0H99999', 'M0 0H1e6', 'M0 0H-20000.5']) expect(drawn('path', { d }), d).toBe(false);
+    expect(drawn('g', {})).toBe(false);
+    for (const d of ['.0002', '1 1', '9 8 0 0']) expect(allowed('path', 'stroke-dasharray', d), d).toBeNull();
+    expect(allowed('path', 'style', 'fill:none;stroke-dasharray:.0002')).toBe('fill:none');
+    expect(allowed('path', 'pathLength', '1000000')).toBeNull();
   });
 
   it('no script, no address, no strobe', () => {
-    for (const bad of ['script', 'style', 'iframe', 'object', 'animate', 'set', 'foreignObject', 'image', 'video', 'link', 'meta', 'marquee', 'pattern', 'mask', 'clipPath', 'filter', 'symbol']) expect(TAGS.has(bad), bad).toBe(false);
+    for (const bad of ['script', 'style', 'form', 'iframe', 'object', 'animate', 'set', 'foreignObject', 'image', 'video', 'link', 'meta', 'marquee', 'pattern', 'mask', 'clipPath', 'filter', 'symbol']) expect(TAGS.has(bad), bad).toBe(false);
     expect(allowed('div', 'onclick', 'x()')).toBeNull();
+    // Names that would hide what a page or a form has of its own.
+    for (const name of ['name', 'NAME', 'form']) expect(allowed('img', name, 'nextSibling'), name).toBeNull();
+    expect(allowed('circle', 'filter', 'blur(20px)')).toBeNull();
     expect(allowed('a', 'href', 'https://example.com')).toBeNull();
     expect(allowed('a', 'xlink:href', 'javascript:x()')).toBeNull();
     expect(allowed('use', 'href', '#flake')).toBe('#flake');
@@ -85,6 +104,7 @@ describe('Pictures from a tablet', () => {
     // The pairs that a team has found, in Elf Memory.
     expect(allowed('div', 'style', 'box-shadow: rgb(215, 38, 61) 0px 0px 0px 6px inset;')).toBe('box-shadow: rgb(215, 38, 61) 0px 0px 0px 6px inset;');
     expect(allowed('rect', 'fill', 'url(#a)')).toBeNull();
+    expect(allowed('rect', 'fill', '\\75rl(data:image/svg+xml,x)')).toBeNull();
     // Older iPads write a gradient like this.
     expect(allowed('div', 'style', 'background-image: linear-gradient(red, white)')).toBe('background-image: linear-gradient(red, white)');
     expect(allowed('span', 'style', 'left: 5%; animation-delay: -3s; animation-duration: 14s')).toBe('left: 5%; animation-delay: -3s; animation-duration: 14s');
