@@ -24,7 +24,14 @@ export type GameId =
   | 'bingo'
   | 'wheel'
   | 'quiz'
-  | 'escape';
+  | 'escape'
+  | 'flake'
+  | 'maze'
+  | 'snap'
+  | 'race'
+  | 'act'
+  | 'tower'
+  | 'cannon';
 
 export interface GameInfo {
   id: GameId;
@@ -130,6 +137,69 @@ export const GAMES: readonly GameInfo[] = [
     ages: ['10-12', '13-15'],
     players: 'Teams of 3–5',
     tint: '#3B3480',
+  },
+  {
+    id: 'flake',
+    title: 'Snowflake Maker',
+    emoji: '❄️',
+    blurb: 'Draw one line, get a whole snowflake. Print it for the window.',
+    ages: ['4-5', '6-7', '8-9', '10-12'],
+    players: '1 player',
+    tint: '#2F6DB5',
+  },
+  {
+    id: 'maze',
+    title: 'Santa’s Maze',
+    emoji: '🎅',
+    blurb: 'Find the presents in the hedges, then bring Santa home.',
+    ages: ['4-5', '6-7', '8-9', '10-12'],
+    players: '1–2 players',
+    tint: '#1F6B45',
+  },
+  {
+    id: 'snap',
+    title: 'Santa Snap',
+    emoji: '👏',
+    blurb: 'Two cards the same? First hand on the button wins the point.',
+    ages: ['4-5', '6-7', '8-9', '10-12', '13-15'],
+    players: '2 players',
+    tint: '#8A2F7A',
+  },
+  {
+    id: 'race',
+    title: 'Reindeer Race',
+    emoji: '🏁',
+    blurb: 'Tap to gallop on GO. Tap on STOP, and you slide back!',
+    ages: ['4-5', '6-7', '8-9', '10-12', '13-15'],
+    players: '2–4 players',
+    tint: '#A8431A',
+  },
+  {
+    id: 'act',
+    title: 'Act It or Draw It',
+    emoji: '🎭',
+    blurb: 'One of you sees the secret card, the team has to guess it.',
+    ages: ['4-5', '6-7', '8-9', '10-12', '13-15'],
+    players: '2–4 teams',
+    tint: '#5B3FA6',
+  },
+  {
+    id: 'tower',
+    title: 'Present Tower',
+    emoji: '📦',
+    blurb: 'Drop the presents on top of each other. How high can you go?',
+    ages: ['4-5', '6-7', '8-9', '10-12', '13-15'],
+    players: '1 player, take turns',
+    tint: '#8C5A2B',
+  },
+  {
+    id: 'cannon',
+    title: 'Snowball Cannon',
+    emoji: '🎯',
+    blurb: 'Set the angle and the power, mind the wind, hit the coal.',
+    ages: ['8-9', '10-12', '13-15'],
+    players: '1–2 players',
+    tint: '#34557F',
   },
 ];
 

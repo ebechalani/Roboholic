@@ -34,6 +34,13 @@ const SCREENS: Record<GameId, ComponentType> = {
   wheel: dynamic(() => import('./PartyWheel'), { ssr: false, loading: Loading }),
   quiz: dynamic(() => import('./QuizShow'), { ssr: false, loading: Loading }),
   escape: dynamic(() => import('./EscapeRoom'), { ssr: false, loading: Loading }),
+  flake: dynamic(() => import('./SnowflakeMaker'), { ssr: false, loading: Loading }),
+  maze: dynamic(() => import('./SantaMaze'), { ssr: false, loading: Loading }),
+  snap: dynamic(() => import('./SantaSnap'), { ssr: false, loading: Loading }),
+  race: dynamic(() => import('./ReindeerRace'), { ssr: false, loading: Loading }),
+  act: dynamic(() => import('./ActOrDraw'), { ssr: false, loading: Loading }),
+  tower: dynamic(() => import('./PresentTower'), { ssr: false, loading: Loading }),
+  cannon: dynamic(() => import('./SnowballCannon'), { ssr: false, loading: Loading }),
 };
 
 /** Fetch every game quietly, so they all still open when the Wi-Fi drops. */
@@ -49,6 +56,13 @@ function fetchAllGames(): void {
     import('./PartyWheel'),
     import('./QuizShow'),
     import('./EscapeRoom'),
+    import('./SnowflakeMaker'),
+    import('./SantaMaze'),
+    import('./SantaSnap'),
+    import('./ReindeerRace'),
+    import('./ActOrDraw'),
+    import('./PresentTower'),
+    import('./SnowballCannon'),
   ]);
 }
 
@@ -164,7 +178,7 @@ export default function ChristmasHub() {
         <header className="pb-8 pt-4 text-center sm:pt-6">
           <p className="font-festive text-lg font-medium text-white/85">RoboHolic Academy</p>
           <h1 className="font-festive text-5xl font-bold leading-none sm:text-7xl">Christmas Camp</h1>
-          <p className="mx-auto mt-4 max-w-xl text-lg text-white/90">Ten games for the holidays. How old are you?</p>
+          <p className="mx-auto mt-4 max-w-xl text-lg text-white/90">{GAMES.length} games for the holidays. How old are you?</p>
           <div role="group" aria-label="Your age" className="mt-5 flex flex-wrap justify-center gap-2">
             {[{ id: 'all' as const, label: 'Everything' }, ...AGES].map((a) => {
               const on = a.id === age;

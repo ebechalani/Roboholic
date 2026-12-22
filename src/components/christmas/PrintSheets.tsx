@@ -1,10 +1,12 @@
 'use client';
 
-/** What comes out of the printer: the plan of a group, and the cards for bingo, quiz, hunt and workshop. */
+/** What comes out of the printer: the plan of a group, and the cards for bingo, quiz, hunt and workshop, the puzzles and the paper games. */
 import { ROOMS, type EscapeSet } from '@/lib/christmas/escape';
 import { HUNT_CARDS, HUNT_SHIFT } from '@/lib/christmas/hunt';
-import type { BingoCard, BingoSize } from '@/lib/christmas/pictures';
+import { PAPER_GAMES } from '@/lib/christmas/paper';
+import type { BingoCard, BingoSize, Picture } from '@/lib/christmas/pictures';
 import { KINDS, planClock, type AgePlan } from '@/lib/christmas/plan';
+import { boxWidth, type CountSheet, type Sudoku, type WordSearch } from '@/lib/christmas/puzzles';
 import PuzzleView from './PuzzleView';
 
 /** Every page after the first starts on a new sheet. */
@@ -142,6 +144,171 @@ export function LockSheet({ set }: { set: EscapeSet }) {
           <div style={{ zoom: 1.35 }}>
             <PuzzleView puzzle={l.puzzle} />
           </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+/** Title and name line on top of a puzzle. The answer page says so in large letters. */
+function PuzzleHead({ title, task, answer }: { title: string; task: string; answer: boolean }) {
+  return (
+    <div className="mb-[6mm]">
+      <div className="flex items-end justify-between gap-[8mm]">
+        <h2 className="font-festive text-[22pt] font-bold">{title}</h2>
+        <p className="whitespace-nowrap text-[11pt]">{answer ? <strong>ANSWERS, for the coach</strong> : 'Name: ______________________'}</p>
+      </div>
+      {!answer && <p className="text-[13pt]">{task}</p>}
+    </div>
+  );
+}
+
+function WordSearchPage({ puzzle, answer }: { puzzle: WordSearch; answer: boolean }) {
+  return (
+    <div>
+      <PuzzleHead title="Christmas word search" task="Find the words and circle them." answer={answer} />
+      <div className="mx-auto grid max-w-[165mm] border-2 border-black" style={{ gridTemplateColumns: `repeat(${puzzle.size}, minmax(0, 1fr))` }}>
+        {puzzle.letters.map((l, i) => (
+          <span
+            key={i}
+            className={`flex aspect-square items-center justify-center font-mono ${answer ? (puzzle.used[i] ? 'border border-black font-bold' : 'text-gray-300') : 'font-semibold'}`}
+            style={{ fontSize: `${Math.round(250 / puzzle.size)}pt` }}
+          >
+            {l}
+          </span>
+        ))}
+      </div>
+      <ul className="mx-auto mt-[8mm] flex max-w-[165mm] flex-wrap justify-center gap-x-[8mm] gap-y-[3mm] font-festive text-[14pt] font-semibold">
+        {[...puzzle.words].sort().map((w) => (
+          <li key={w}>☐ {w}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+export function WordSearchSheet({ puzzles }: { puzzles: readonly WordSearch[] }) {
+  const pages = [...puzzles.map((puzzle) => ({ puzzle, answer: false })), ...puzzles.map((puzzle) => ({ puzzle, answer: true }))];
+  return (
+    <div className="text-black">
+      {pages.map((p, i) => (
+        <section key={i} style={newPage(i)}>
+          <WordSearchPage {...p} />
+        </section>
+      ))}
+    </div>
+  );
+}
+
+/** One drawing, so that every line is straight: thin between the squares, thick between the boxes. */
+function SudokuGrid({ sudoku, answer }: { sudoku: Sudoku; answer: boolean }) {
+  const { size, pictures } = sudoku;
+  const bw = boxWidth(size);
+  const side = size * 100;
+  const lines = Array.from({ length: size - 1 }, (_, i) => i + 1);
+  const thick = (on: boolean) => (on ? 9 : 2.5);
+  return (
+    <svg viewBox={`-5 -5 ${side + 10} ${side + 10}`} className="mx-auto block w-[150mm]" aria-hidden="true">
+      {(answer ? sudoku.answer : sudoku.given).map(
+        (v, i) =>
+          v !== null && (
+            <text key={i} x={(i % size) * 100 + 50} y={Math.floor(i / size) * 100 + 53} textAnchor="middle" dominantBaseline="central" fontSize={66}>
+              {pictures[v].emoji}
+            </text>
+          ),
+      )}
+      <g stroke="#000000">
+        {lines.map((n) => (
+          <path key={`down-${n}`} d={`M${n * 100} 0 V${side}`} strokeWidth={thick(n % bw === 0)} />
+        ))}
+        {lines.map((n) => (
+          <path key={`across-${n}`} d={`M0 ${n * 100} H${side}`} strokeWidth={thick(n % 2 === 0)} />
+        ))}
+        <rect width={side} height={side} fill="none" strokeWidth={9} />
+      </g>
+    </svg>
+  );
+}
+
+export function SudokuSheet({ puzzles }: { puzzles: readonly Sudoku[] }) {
+  const pages = [...puzzles.map((sudoku) => ({ sudoku, answer: false })), ...puzzles.map((sudoku) => ({ sudoku, answer: true }))];
+  return (
+    <div className="text-black">
+      {pages.map(({ sudoku, answer }, i) => (
+        <section key={i} style={newPage(i)}>
+          <PuzzleHead title="Christmas sudoku" task="Draw the missing pictures. In every row, every column and every thick box, each picture comes once." answer={answer} />
+          <p className="mb-[6mm] text-center text-[32pt] leading-none">{sudoku.pictures.map((p) => p.emoji).join(' ')}</p>
+          <SudokuGrid sudoku={sudoku} answer={answer} />
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function CountPage({ sheet, answer }: { sheet: CountSheet; answer: boolean }) {
+  return (
+    <div>
+      <PuzzleHead title="How many can you count?" task="Count the pictures and write the number." answer={answer} />
+      {!answer && (
+        <div className="flex min-h-[135mm] flex-wrap content-around justify-around gap-[7mm] rounded-2xl border-2 border-black p-[6mm]">
+          {sheet.scene.map((p: Picture, i) => (
+            // A little up, down and to the side, so they do not stand in rows.
+            <span key={i} className="text-[40pt] leading-none" style={{ transform: `translate(${((i * 7) % 5) - 2}mm, ${((i * 11) % 7) - 3}mm) rotate(${((i * 13) % 31) - 15}deg)` }}>
+              {p.emoji}
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="mt-[8mm] grid grid-cols-4 gap-[5mm]">
+        {sheet.counts.map((c) => (
+          <div key={c.picture.id} className="flex flex-col items-center gap-[3mm]">
+            <span className="text-[40pt] leading-none">{c.picture.emoji}</span>
+            <span className="flex h-[24mm] w-[24mm] items-center justify-center rounded-xl border-2 border-black font-festive text-[36pt] font-bold">{answer ? c.n : ''}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function CountingSheet({ sheets }: { sheets: readonly CountSheet[] }) {
+  return (
+    <div className="text-black">
+      {sheets.map((s, i) => (
+        <section key={i} style={newPage(i)}>
+          <CountPage sheet={s} answer={false} />
+        </section>
+      ))}
+      {/* The answers are short: they share pages. */}
+      <section style={newPage(1)}>
+        {sheets.map((s, i) => (
+          <div key={i} style={together} className="mb-[8mm]">
+            <p className="text-[12pt] font-bold">Sheet {i + 1}</p>
+            <CountPage sheet={s} answer />
+          </div>
+        ))}
+      </section>
+    </div>
+  );
+}
+
+export function PaperGamesSheet() {
+  return (
+    <div className="text-[11pt] leading-snug text-black">
+      <h1 className="mb-2 font-festive text-[20pt] font-bold">Ten games with paper and pencils</h1>
+      {PAPER_GAMES.map((g) => (
+        <section key={g.title} style={together} className="border-t border-gray-400 py-2">
+          <h2 className="text-[13pt] font-bold">
+            {g.title} <span className="font-normal text-gray-600">({g.ages}, {g.minutes} min)</span>
+          </h2>
+          <p>
+            <strong>You need:</strong> {g.needs}.
+          </p>
+          <ol className="list-decimal pl-5">
+            {g.steps.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ol>
         </section>
       ))}
     </div>

@@ -53,7 +53,7 @@ export default function QuizShow() {
         <Choice label="Level" value={level} options={(Object.keys(QUIZ_LEVELS) as QuizLevel[]).map((l) => ({ value: l, label: QUIZ_LEVELS[l].label, note: QUIZ_LEVELS[l].ages }))} onChange={setLevel} />
         <Choice label="Teams" value={teams} options={[1, 2, 3, 4, 5, 6].map((t) => ({ value: t, label: t === 1 ? 'Alone' : `${t} teams` }))} onChange={setTeams} />
         <Choice label="Questions" value={length} options={[5, 10].map((q) => ({ value: q, label: `${q} questions` }))} onChange={setLength} />
-        <Button className="px-10 text-xl" onClick={start}>
+        <Button size="big" onClick={start}>
           Start the show
         </Button>
       </div>
@@ -202,14 +202,14 @@ export default function QuizShow() {
               })}
             </div>
           )}
-          <Button className="px-10 text-xl" onClick={next}>
+          <Button size="big" onClick={next}>
             {n + 1 >= game.length ? 'Show the result' : 'Next question'}
           </Button>
         </div>
       ) : (
         !alone && (
           <div className="flex justify-center">
-            <Button className="px-8 text-xl" onClick={() => show(null)}>
+            <Button size="big" onClick={() => show(null)}>
               <Eye size={22} aria-hidden="true" /> Show the answer
             </Button>
           </div>

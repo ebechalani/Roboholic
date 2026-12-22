@@ -118,7 +118,7 @@ export default function PartyWheel() {
             <p className="font-festive text-2xl font-semibold text-white/90">{spinning ? 'Round and round…' : 'Who wants to spin?'}</p>
           )}
         </div>
-        <Button className="w-full max-w-xs text-2xl" onClick={spin} disabled={spinning}>
+        <Button size="big" className="w-full max-w-xs" onClick={spin} disabled={spinning}>
           Spin!
         </Button>
       </div>

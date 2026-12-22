@@ -92,8 +92,13 @@ body {
 .xmas-confetti { animation: xmas-confetti linear forwards; }
 .xmas-glow { animation: xmas-glow 3.6s ease-in-out infinite; }
 .xmas-wobble { animation: xmas-wobble 0.22s ease-in-out 2; }
+@keyframes xmas-drop {
+  to { transform: translateY(420px) rotate(24deg); opacity: 0; }
+}
+.xmas-drop { animation: xmas-drop 0.8s ease-in forwards; }
 @media (prefers-reduced-motion: reduce) {
   .xmas-flake, .xmas-confetti, .xmas-glow, .xmas-wobble { animation: none; }
+  .xmas-drop { animation: none; opacity: 0; }
 }
 /* The height of the window, for boards that have to fit in it. svh leaves out
    the browser's own bars; tablets from before 2022 do not know it. */

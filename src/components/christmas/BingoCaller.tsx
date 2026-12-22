@@ -49,7 +49,7 @@ export default function BingoCaller() {
             <p className="px-8 text-center font-festive text-2xl font-semibold">Has everybody got a card and some counters?</p>
           )}
         </div>
-        <Button className="w-full max-w-xs text-xl" onClick={next} disabled={empty}>
+        <Button size="big" className="w-full max-w-xs" onClick={next} disabled={empty}>
           {n === 0 ? 'First picture' : empty ? 'All pictures called' : 'Next picture'}
         </Button>
         <p className="text-white/85">

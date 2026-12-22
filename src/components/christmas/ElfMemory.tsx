@@ -48,7 +48,7 @@ export default function ElfMemory() {
         <p className="max-w-md text-lg text-white/90">Turn two cards. If the pictures match, you keep them and play again. If not, it is the next team’s turn.</p>
         <Choice label="How many pairs" value={pairs} options={SIZES} onChange={setPairs} />
         <Choice label="How many teams" value={teams} options={[1, 2, 3, 4].map((n) => ({ value: n, label: n === 1 ? '1 player' : `${n} teams` }))} onChange={setTeams} />
-        <Button className="px-10 text-xl" onClick={start}>
+        <Button size="big" onClick={start}>
           Start
         </Button>
       </div>

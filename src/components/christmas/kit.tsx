@@ -27,17 +27,27 @@ const BUTTONS = {
   paper: 'bg-white text-xmas-ink ring-1 ring-inset ring-[#D9CDB4] hover:bg-[#FFF3DA]',
 } as const;
 
-/** A big button, easy to hit with a small finger. */
+// Sizes are a choice and not a class name: of two classes for the same thing
+// the one that comes later in the style sheet wins, not the one written last.
+const SIZES = {
+  icon: 'px-3 py-2.5 text-base',
+  normal: 'px-5 py-2.5 text-base',
+  /** The one button of a page that everybody looks for. */
+  big: 'px-10 py-3 text-2xl',
+} as const;
+
+/** A button, easy to hit with a small finger. */
 export function Button({
   look = 'gold',
+  size = 'normal',
   className = '',
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { look?: keyof typeof BUTTONS }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { look?: keyof typeof BUTTONS; size?: keyof typeof SIZES }) {
   return (
     <button
       type="button"
       {...rest}
-      className={`inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl px-5 py-2.5 font-festive text-base font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${BUTTONS[look]} ${RING} ${className}`}
+      className={`inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl font-festive font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${SIZES[size]} ${BUTTONS[look]} ${RING} ${className}`}
     />
   );
 }

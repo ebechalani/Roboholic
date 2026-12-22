@@ -299,7 +299,7 @@ export default function GiftCatcher() {
                 Move with your finger, the mouse or the arrow keys. A present is 1 point, a star is 3, coal costs 2.
               </p>
             )}
-            <Button className="px-10 text-xl" onClick={start}>
+            <Button size="big" onClick={start}>
               {phase === 'over' ? 'Next player' : 'Start'}
             </Button>
           </div>

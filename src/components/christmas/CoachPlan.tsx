@@ -14,13 +14,28 @@ import Navbar from '@/components/layout/Navbar';
 import SectionHeader from '@/components/layout/SectionHeader';
 import { CHRISTMAS_SKETCHES } from '@/lib/arduino-lab/examples/sketches';
 import { ROOMS, type EscapeSet } from '@/lib/christmas/escape';
-import { gameById } from '@/lib/christmas/games';
+import { GAMES, gameById } from '@/lib/christmas/games';
 import { HUNT_WORD } from '@/lib/christmas/hunt';
+import { PAPER_GAMES } from '@/lib/christmas/paper';
 import { makeBingoCards, type BingoCard, type BingoSize } from '@/lib/christmas/pictures';
 import { KINDS, PLANS, TONIGHT, planClock, planMinutes, type PlanActivity, type PlanId } from '@/lib/christmas/plan';
-import { AnswerSheet, BingoSheet, HuntSheet, LockSheet, PlanSheet } from './PrintSheets';
+import { WORD_LEVELS, makeCountSheet, makeSudoku, makeWordSearch, type CountLevel, type CountSheet, type Sudoku, type SudokuSize, type WordLevel, type WordSearch } from '@/lib/christmas/puzzles';
+import { AnswerSheet, BingoSheet, CountingSheet, HuntSheet, LockSheet, PaperGamesSheet, PlanSheet, SudokuSheet, WordSearchSheet } from './PrintSheets';
 
-type Sheet = { kind: 'plan' } | { kind: 'bingo'; cards: BingoCard[]; size: BingoSize } | { kind: 'quiz'; teams: number } | { kind: 'hunt' } | { kind: 'locks'; set: EscapeSet };
+type Sheet =
+  | { kind: 'plan' }
+  | { kind: 'bingo'; cards: BingoCard[]; size: BingoSize }
+  | { kind: 'quiz'; teams: number }
+  | { kind: 'hunt' }
+  | { kind: 'locks'; set: EscapeSet }
+  | { kind: 'words'; puzzles: WordSearch[] }
+  | { kind: 'sudoku'; puzzles: Sudoku[] }
+  | { kind: 'count'; sheets: CountSheet[] }
+  | { kind: 'paper' };
+
+/** Different puzzles in one print: neighbours at a table then cannot copy from each other. */
+const DIFFERENT = 3;
+const several = <T,>(make: () => T): T[] => Array.from({ length: DIFFERENT }, make);
 
 const PLAIN = 'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2 text-sm font-bold text-gray-700 hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500';
 const FIELD = 'min-h-[44px] rounded-xl border border-gray-200 bg-white px-3 text-sm font-semibold text-gray-800';
@@ -157,6 +172,9 @@ export default function CoachPlan() {
   const [set, setSet] = useState<EscapeSet>('elves');
   const [sheet, setSheet] = useState<Sheet>({ kind: 'plan' });
   const [answers, setAnswers] = useState(false);
+  const [words, setWords] = useState<WordLevel>('easy');
+  const [sudoku, setSudoku] = useState<SudokuSize>(4);
+  const [most, setMost] = useState<CountLevel>(5);
 
   const plan = PLANS.find((p) => p.id === tab)!;
   const times = useMemo(() => planClock(plan, start), [plan, start]);
@@ -175,6 +193,7 @@ export default function CoachPlan() {
   };
   const cards = amount(count, 60);
   const pages = amount(teams, 6);
+  const spare = GAMES.filter((g) => (plan.id === 'mixed' || g.ages.includes(plan.id)) && !plan.activities.some((a) => a.game === g.id));
 
   return (
     <>
@@ -298,6 +317,96 @@ export default function CoachPlan() {
             </section>
 
             <section className="mt-10">
+              <h2 className="text-xl font-black text-gray-900">Puzzles to print</h2>
+              <p className="mb-3 text-sm text-gray-600">Each print gives three different puzzles, and their answers on the last pages. Copy as many as you need.</p>
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                <div className="flex flex-col gap-3 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+                  <div>
+                    <h3 className="font-bold text-gray-900">Word search</h3>
+                    <p className="text-sm text-gray-600">Christmas words, and robot words for the oldest.</p>
+                  </div>
+                  <label className="text-sm font-semibold text-gray-700">
+                    Level
+                    <select value={words} onChange={(e) => setWords(e.target.value as WordLevel)} className={`${FIELD} mt-1 block`}>
+                      {(Object.keys(WORD_LEVELS) as WordLevel[]).map((l) => (
+                        <option key={l} value={l}>
+                          {WORD_LEVELS[l].label}, {WORD_LEVELS[l].ages.toLowerCase()}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button type="button" onClick={() => print({ kind: 'words', puzzles: several(() => makeWordSearch(words, Math.random)) })} className={`${PLAIN} mt-auto`}>
+                    <Printer size={16} aria-hidden="true" /> Print 3 different ones
+                  </button>
+                </div>
+                <div className="flex flex-col gap-3 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+                  <div>
+                    <h3 className="font-bold text-gray-900">Picture sudoku</h3>
+                    <p className="text-sm text-gray-600">With pictures to draw, not numbers.</p>
+                  </div>
+                  <label className="text-sm font-semibold text-gray-700">
+                    Size
+                    <select value={sudoku} onChange={(e) => setSudoku(Number(e.target.value) as SudokuSize)} className={`${FIELD} mt-1 block`}>
+                      <option value={4}>4 × 4, ages 6–7</option>
+                      <option value={6}>6 × 6, ages 8 and up</option>
+                    </select>
+                  </label>
+                  <button type="button" onClick={() => print({ kind: 'sudoku', puzzles: several(() => makeSudoku(sudoku, Math.random)) })} className={`${PLAIN} mt-auto`}>
+                    <Printer size={16} aria-hidden="true" /> Print 3 different ones
+                  </button>
+                </div>
+                <div className="flex flex-col gap-3 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+                  <div>
+                    <h3 className="font-bold text-gray-900">Counting sheets</h3>
+                    <p className="text-sm text-gray-600">Count the pictures and write the number.</p>
+                  </div>
+                  <label className="text-sm font-semibold text-gray-700">
+                    Up to
+                    <select value={most} onChange={(e) => setMost(Number(e.target.value) as CountLevel)} className={`${FIELD} mt-1 block`}>
+                      <option value={5}>5, ages 4–5</option>
+                      <option value={10}>10, ages 5–7</option>
+                    </select>
+                  </label>
+                  <button type="button" onClick={() => print({ kind: 'count', sheets: several(() => makeCountSheet(most, Math.random)) })} className={`${PLAIN} mt-auto`}>
+                    <Printer size={16} aria-hidden="true" /> Print 3 different ones
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            <section className="mt-10">
+              <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h2 className="text-xl font-black text-gray-900">Ten games with paper and pencils</h2>
+                  <p className="text-sm text-gray-600">No screen, no internet: for a power cut, a waiting group or tired eyes.</p>
+                </div>
+                <button type="button" onClick={() => print({ kind: 'paper' })} className={PLAIN}>
+                  <Printer size={16} aria-hidden="true" /> Print all ten
+                </button>
+              </div>
+              <div className="grid items-start gap-3 md:grid-cols-2">
+                {PAPER_GAMES.map((g) => (
+                  <details key={g.title} className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+                    <summary className="min-h-[28px] cursor-pointer font-bold text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+                      {g.title}{' '}
+                      <span className="text-sm font-medium text-gray-500">
+                        {g.ages} · {g.minutes} min
+                      </span>
+                    </summary>
+                    <div className="mt-2 space-y-2">
+                      <Extra label="You need:">{g.needs}.</Extra>
+                      <ol className="list-decimal space-y-1 pl-5 text-sm leading-relaxed text-gray-600">
+                        {g.steps.map((s) => (
+                          <li key={s}>{s}</li>
+                        ))}
+                      </ol>
+                    </div>
+                  </details>
+                ))}
+              </div>
+            </section>
+
+            <section className="mt-10">
               <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
                 <h2 className="text-xl font-black text-gray-900">The day</h2>
                 <div className="flex flex-wrap items-end gap-2">
@@ -336,6 +445,17 @@ export default function CoachPlan() {
                   <Activity key={`${plan.id}-${a.title}`} a={a} from={times[i][0]} to={times[i][1]} />
                 ))}
               </ol>
+              <div className="mt-4 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+                <h3 className="font-bold text-gray-900">Time left, or a group that finished early?</h3>
+                <p className="mb-3 text-sm text-gray-600">These games also fit this group and are not in the plan above.</p>
+                <div className="flex flex-wrap gap-2">
+                  {spare.map((g) => (
+                    <a key={g.id} href={`/christmas#${g.id}`} target="_blank" rel="noreferrer" className={PLAIN}>
+                      <span aria-hidden="true">{g.emoji}</span> {g.title} <span className="font-medium text-gray-500">{g.players}</span>
+                    </a>
+                  ))}
+                </div>
+              </div>
               {plan.id === '13-15' && <Sketch />}
             </section>
           </div>
@@ -349,6 +469,10 @@ export default function CoachPlan() {
         {sheet.kind === 'quiz' && <AnswerSheet teams={sheet.teams} />}
         {sheet.kind === 'hunt' && <HuntSheet />}
         {sheet.kind === 'locks' && <LockSheet set={sheet.set} />}
+        {sheet.kind === 'words' && <WordSearchSheet puzzles={sheet.puzzles} />}
+        {sheet.kind === 'sudoku' && <SudokuSheet puzzles={sheet.puzzles} />}
+        {sheet.kind === 'count' && <CountingSheet sheets={sheet.sheets} />}
+        {sheet.kind === 'paper' && <PaperGamesSheet />}
       </div>
     </>
   );
