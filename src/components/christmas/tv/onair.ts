@@ -6,8 +6,9 @@
  */
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { GameId } from '@/lib/christmas/games';
+import { readChallenge, stampOf, type Challenge } from '@/lib/christmas/challenge';
 import { CALL_AGAIN, MOST_PIC, addResult, cleanBest, groupById, isOpen, starsOf, steps, type Best, type Group, type GroupId, type Levels, type News, type Show } from '@/lib/christmas/tv';
-import { TvError, ask, watch, type Doc } from './api';
+import { TvError, ask, askSkew, watch, type Doc } from './api';
 import { Line, canCall, lock, lockBytes, pack, unlock } from './line';
 import { takePicture } from './mirror';
 
@@ -49,13 +50,14 @@ export const clearNotice = () => change({ notice: '' });
 
 // ── What the games tell ──────────────────────────────────────────
 
-let show: Show = { game: null, line: '', done: 0, of: 0 };
+const NOTHING: Show = { game: null, line: '', done: 0, of: 0, round: 0, score: 0, finished: false };
+let show = NOTHING;
 let news: News | null = null;
 
 /** Which game is open. Said before the game is drawn, so that it does not wipe out the first line of the game. */
 export function setGame(game: GameId | null): void {
   if (show.game === game) return;
-  show = { game, line: '', done: 0, of: 0 };
+  show = { ...NOTHING, game };
   // At once: the TV has to know it before the first picture of the new game comes.
   station?.told(true);
 }
@@ -71,6 +73,23 @@ export function setStatus(line: string, done = 0, of = 0): void {
 export function useStatus(line: string, done = 0, of = 0): void {
   useEffect(() => setStatus(line, done, of), [line, done, of]);
 }
+
+/**
+ * The points of this group in the challenge with this number (`useVersus` in
+ * versus.tsx has it). `finished`: through before the time is up.
+ */
+export function setScore(round: number, score: number, finished = false): void {
+  if (show.round === round && show.score === score && show.finished === finished) return;
+  show = { ...show, round, score, finished };
+  // Who is through says it at once: the others may be waiting for it.
+  station?.told(finished);
+}
+
+/** The points that this group has now. */
+export const scoreNow = () => show.score;
+
+/** The time is up: the TV has to know the last points now, also the one that no direct line reaches. */
+export const lastScore = () => station?.last();
 
 /**
  * Something is finished: `text` comes after the name of the group. The words
@@ -127,6 +146,34 @@ export function useSteps(game: GameId, value: number, at: readonly [number, numb
     award(game, reached - others.current, text);
   }, [game, value, reached, text, player]);
 }
+
+// ── The challenge ────────────────────────────────────────────────
+
+export interface Round {
+  /** The game that all groups of the TV play against each other, as the server says it. null without one. */
+  challenge: Challenge | null;
+  /** The clock of the server minus our own. */
+  skew: number;
+}
+
+const NO_ROUND: Round = { challenge: null, skew: 0 };
+let round = NO_ROUND;
+const roundListeners = new Set<() => void>();
+function setRound(next: Round): void {
+  if (next.skew === round.skew && JSON.stringify(next.challenge) === JSON.stringify(round.challenge)) return;
+  round = next;
+  roundListeners.forEach((l) => l());
+}
+
+export const useRound = (): Round =>
+  useSyncExternalStore(
+    (l) => {
+      roundListeners.add(l);
+      return () => roundListeners.delete(l);
+    },
+    () => round,
+    () => NO_ROUND,
+  );
 
 // ── The place on the TV ──────────────────────────────────────────
 
@@ -203,6 +250,10 @@ class Station {
   /** TVs that no direct line reached: which call it was, and when. */
   private readonly slow = new Map<string, { call: number; at: number }>();
   private readonly stopWatching: () => void;
+  private readonly stopListening: () => void;
+  /** A TV said that there is a challenge which we do not know: worth a look, also where the database may only be asked. */
+  private hinted = false;
+  private lookedAt = 0;
   private readonly eyes: MutationObserver;
   private readonly beat: number;
   private readonly night: number;
@@ -230,6 +281,8 @@ class Station {
 
   constructor(readonly place: Place) {
     this.stopWatching = watch(place, 'links', { field: 'seat', is: place.seat }, (docs) => docs.forEach((d) => void this.called(d)));
+    this.stopListening = watch(place, 'groups', { field: 'kind', is: 'challenge' }, (docs) => this.heard(docs), this.curious);
+    setRound({ challenge: null, skew: place.skew });
     this.eyes = new MutationObserver(this.changed);
     this.eyes.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
     window.addEventListener('scroll', this.changed, { passive: true });
@@ -247,6 +300,8 @@ class Station {
     if (this.over) return;
     this.over = true;
     this.stopWatching();
+    this.stopListening();
+    setRound(NO_ROUND);
     this.eyes.disconnect();
     window.removeEventListener('scroll', this.changed);
     window.removeEventListener('resize', this.changed);
@@ -261,6 +316,43 @@ class Station {
     this.screen?.getTracks().forEach((t) => t.stop());
     this.tvs.forEach((tv) => tv.line.close());
     this.tvs.clear();
+  }
+
+  // ── The challenge ──
+
+  /** Asking costs the free plan something: only after a hint, and once a minute. */
+  private readonly curious = () => {
+    const now = performance.now();
+    if (!this.hinted && this.lookedAt > 0 && now - this.lookedAt < 60_000) return false;
+    this.hinted = false;
+    this.lookedAt = now;
+    return true;
+  };
+
+  private heard(docs: readonly Doc[]): void {
+    if (this.over) return;
+    const challenge = docs.map((d) => readChallenge(d.data)).find((c) => c !== null) ?? null;
+    const isNew = challenge !== null && challenge.n !== round.challenge?.n;
+    setRound({ challenge, skew: this.place.skew });
+    if (isNew) void this.setClock();
+  }
+
+  /** A new challenge: what time is it really? */
+  private async setClock(): Promise<void> {
+    try {
+      const skew = await askSkew();
+      if (this.over) return;
+      this.place.skew = skew;
+      store(this.place);
+      setRound({ ...round, skew });
+    } catch {
+      // Then with the clock from the moment this tablet came in.
+    }
+  }
+
+  last(): void {
+    this.tellAll();
+    if (this.slowTvs() > 0) this.write(true);
   }
 
   // ── Results ──
@@ -417,6 +509,9 @@ class Station {
           tv.every = Math.max(100, Math.min(5000, Number(m.every) || 200));
           tv.plain = m.plain === true;
           this.extra(m.extra);
+        } else if (m.t === 'challenge') {
+          // Everybody who knows the number could say this too: it is only a reason to look.
+          if (m.is !== stampOf(round.challenge)) this.hinted = true;
         } else if (m.t === 'off') void this.say(); // Everybody who knows the number could say this. The server knows whether it is true.
       },
     });

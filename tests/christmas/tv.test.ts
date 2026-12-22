@@ -82,9 +82,12 @@ describe('Stars', () => {
 
 describe('What comes from a tablet', () => {
   it('keeps only games, whole numbers and short lines', () => {
-    expect(cleanShow({ game: 'maze', line: '2 of 5 presents', done: 2, of: 5 })).toEqual({ game: 'maze', line: '2 of 5 presents', done: 2, of: 5 });
-    expect(cleanShow({ game: 'hack', line: 'a\u202Ebig\nmaze' + ' a'.repeat(200), done: 9, of: 5 })).toEqual({ game: null, line: 'a big maze' + ' a'.repeat(30), done: 5, of: 5 });
-    expect(cleanShow({ line: { a: 1 }, done: 'x', of: NaN })).toEqual({ game: null, line: '', done: 0, of: 0 });
+    expect(cleanShow({ game: 'maze', line: '2 of 5 presents', done: 2, of: 5 })).toEqual({ game: 'maze', line: '2 of 5 presents', done: 2, of: 5, round: 0, score: 0, finished: false });
+    expect(cleanShow({ game: 'hack', line: 'a\u202Ebig\nmaze' + ' a'.repeat(200), done: 9, of: 5 })).toEqual({ game: null, line: 'a big maze' + ' a'.repeat(30), done: 5, of: 5, round: 0, score: 0, finished: false });
+    expect(cleanShow({ line: { a: 1 }, done: 'x', of: NaN })).toEqual({ game: null, line: '', done: 0, of: 0, round: 0, score: 0, finished: false });
+    // The points of a challenge: whole numbers, and not more than anybody can have.
+    expect(cleanShow({ round: 1766400000000, score: 41.6, finished: true })).toMatchObject({ round: 1766400000000, score: 42, finished: true });
+    expect(cleanShow({ round: -5, score: 1e9, finished: 'yes' })).toMatchObject({ round: 0, score: 99_999, finished: false });
   });
 
   it('cannot claim more stars than a game has', () => {

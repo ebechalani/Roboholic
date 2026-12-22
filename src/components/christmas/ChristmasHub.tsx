@@ -14,6 +14,7 @@ import { SCREENS, fetchAllGames } from './screens';
 import { keepSoundAwake } from './sound';
 import { StayOn, TvButton, TvChip, TvDialog, TvNotice } from './tv/OnTv';
 import { comeBack, hasPlace, setGame } from './tv/onair';
+import { ChallengeCall, ChallengeClock, ChallengeCover, useChallenge, useVersusKey } from './tv/versus';
 
 function GameTile({ game, onOpen }: { game: GameInfo; onOpen(): void }) {
   const ages = game.ages.length === AGES.length ? 'All ages' : `Ages ${game.ages[0].split('-')[0]}–${game.ages[game.ages.length - 1].split('-')[1]}`;
@@ -103,6 +104,18 @@ export default function ChristmasHub() {
 
   useEffect(() => keepSoundAwake(), []);
 
+  // A challenge: the coach started one game for all groups of the TV. The countdown
+  // and GO each bring this tablet into it; a group that leaves after that may.
+  const challenge = useChallenge();
+  const versusKey = useVersusKey();
+  const pull = challenge && challenge.phase !== 'over' && !challenge.challenge.off ? `${challenge.challenge.game} ${challenge.challenge.n} ${challenge.phase}` : '';
+  useEffect(() => {
+    if (!pull) return;
+    const game = pull.split(' ')[0];
+    setTv(null);
+    if (window.location.hash.slice(1) !== game) window.location.hash = game;
+  }, [pull]);
+
   // Somebody scanned the square on the TV, or this page was on the TV before a reload.
   useEffect(() => {
     const { pathname, search, hash } = window.location;
@@ -133,11 +146,22 @@ export default function ChristmasHub() {
     return (
       <>
         <StayOn />
-        <GameFrame game={open} onExit={exit} tools={<TvChip onOpen={() => setTv('')} />}>
-          <Screen />
+        <GameFrame
+          game={open}
+          onExit={exit}
+          tools={
+            <>
+              <ChallengeClock />
+              <TvChip onOpen={() => setTv('')} />
+            </>
+          }
+        >
+          {/* A challenge starts the game anew, and so does its end. */}
+          <Screen key={versusKey} />
         </GameFrame>
         <TvNotice />
         {tv !== null && <TvDialog code={tv} onClose={closeTv} />}
+        <ChallengeCover />
       </>
     );
   }
@@ -175,6 +199,7 @@ export default function ChristmasHub() {
           </div>
           <TvButton onOpen={() => setTv('')} />
         </header>
+        <ChallengeCall onPlay={start} />
         <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {shown.map((g) => (
             <li key={g.id} className="flex [&>button]:w-full">
@@ -190,6 +215,7 @@ export default function ChristmasHub() {
         </Link>
       </footer>
       {tv !== null && <TvDialog code={tv} onClose={closeTv} />}
+      <ChallengeCover />
     </div>
   );
 }

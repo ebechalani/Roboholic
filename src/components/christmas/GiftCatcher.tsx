@@ -22,7 +22,8 @@ import { seededRng } from '@/lib/christmas/rng';
 import { Button, COLOURS, Choice, Confetti, useRest } from './kit';
 import { sfx } from './sound';
 import { GOALS, steps } from '@/lib/christmas/tv';
-import { award, setStatus } from './tv/onair';
+import { award, setScore, setStatus } from './tv/onair';
+import { useVersus } from './tv/versus';
 
 const STARS = (() => {
   const rng = seededRng(5);
@@ -167,8 +168,13 @@ function draw(c: CanvasRenderingContext2D, s: CatcherState, pops: readonly Pop[]
 
 type Phase = 'ready' | 'playing' | 'over';
 
+/** In a challenge the coach chooses how hard it is, for all groups. */
+const VERSUS_SPEEDS: readonly Speed[] = ['gentle', 'fast', 'storm'];
+
 export default function GiftCatcher() {
-  const [speed, setSpeed] = useState<Speed>('gentle');
+  /** All groups of the TV play against each other: the same things fall for everybody, from GO until the time is up. */
+  const versus = useVersus('catcher');
+  const [speed, setSpeed] = useState<Speed>(versus ? VERSUS_SPEEDS[versus.level] : 'gentle');
   const [phase, setPhase] = useState<Phase>('ready');
   const [last, setLast] = useState<CatcherState | null>(null);
   const [board, setBoard] = useState<number[]>([]);
@@ -178,6 +184,11 @@ export default function GiftCatcher() {
   const timeRef = useRef<HTMLSpanElement>(null);
   const steer = useRef<Steering>({ dir: 0, target: null });
   const keys = useRef(new Set<string>());
+  /** The time of the challenge is up, whatever the clock of the round says. */
+  const cut = useRef(false);
+  const round = versus?.n ?? 0;
+  const seed = versus?.seed ?? 0;
+  const stage = versus?.phase;
 
   const start = useCallback(() => {
     steer.current = { dir: 0, target: null };
@@ -202,11 +213,13 @@ export default function GiftCatcher() {
     let pops: Pop[] = [];
     let before = performance.now();
     let handle = 0;
+    const luck = round ? seededRng(seed) : Math.random;
     const next = (now: number) => {
       // After a pause (another window in front) the game goes on where it was.
       const dt = Math.min(0.05, (now - before) / 1000);
       before = now;
-      state = stepCatcher(state, SPEEDS[speed], dt, steer.current, Math.random);
+      state = stepCatcher(state, SPEEDS[speed], dt, steer.current, luck);
+      if (cut.current) state = { ...state, over: true };
       for (const got of state.caught) {
         if (got.kind === 'star') sfx.star();
         else if (got.kind === 'gift') sfx.good();
@@ -217,6 +230,7 @@ export default function GiftCatcher() {
       draw(c, state, pops);
       if (scoreRef.current) scoreRef.current.textContent = String(state.score);
       setStatus(`${state.score} ${state.score === 1 ? 'point' : 'points'}`);
+      if (round) setScore(round, state.score);
       if (timeRef.current) timeRef.current.textContent = String(Math.max(0, Math.ceil(ROUND_SECONDS - state.t)));
       if (state.over) {
         const { score } = state;
@@ -232,7 +246,16 @@ export default function GiftCatcher() {
     };
     handle = requestAnimationFrame(next);
     return () => cancelAnimationFrame(handle);
-  }, [phase, speed]);
+  }, [phase, speed, round, seed]);
+
+  // In a challenge no button starts the round: GO does, for everybody at the same moment.
+  useEffect(() => {
+    if (stage === 'go') {
+      cut.current = false;
+      if (round) setScore(round, 0);
+      start();
+    } else if (stage === 'over') cut.current = true;
+  }, [stage, round, start]);
 
   // Keys: the arrows, or A and D. The space bar starts a round.
   useEffect(() => {
@@ -247,7 +270,7 @@ export default function GiftCatcher() {
         e.preventDefault();
         keys.current.add(e.key);
         update();
-      } else if (e.key === ' ' && phase !== 'playing' && !(e.target instanceof HTMLButtonElement)) {
+      } else if (e.key === ' ' && phase !== 'playing' && !round && !(e.target instanceof HTMLButtonElement)) {
         e.preventDefault();
         start();
       }
@@ -261,7 +284,7 @@ export default function GiftCatcher() {
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
     };
-  }, [phase, start]);
+  }, [phase, start, round]);
 
   // The finger is still steering when the time is up.
   const { resting } = useRest(phase, 900);
@@ -306,25 +329,29 @@ export default function GiftCatcher() {
                   Move with your finger, the mouse or the arrow keys. A present is 1 point, a star is 3, coal costs 2.
                 </p>
               )}
-              <Button size="big" onClick={start}>
-                {phase === 'over' ? 'Next player' : 'Start'}
-              </Button>
+              {!versus && (
+                <Button size="big" onClick={start}>
+                  {phase === 'over' ? 'Next player' : 'Start'}
+                </Button>
+              )}
             </div>
           )}
         </div>
       </div>
-      <Choice
-        label="How fast"
-        value={speed}
-        disabled={phase === 'playing'}
-        options={(Object.keys(SPEEDS) as Speed[]).map((s) => ({ value: s, label: SPEEDS[s].label, note: SPEEDS[s].forWhom }))}
-        onChange={(s) => {
-          setSpeed(s);
-          setBoard([]);
-          setPhase('ready');
-          setStatus('');
-        }}
-      />
+      {!versus && (
+        <Choice
+          label="How fast"
+          value={speed}
+          disabled={phase === 'playing'}
+          options={(Object.keys(SPEEDS) as Speed[]).map((s) => ({ value: s, label: SPEEDS[s].label, note: SPEEDS[s].forWhom }))}
+          onChange={(s) => {
+            setSpeed(s);
+            setBoard([]);
+            setPhase('ready');
+            setStatus('');
+          }}
+        />
+      )}
       {board.length > 0 && (
         <p className="text-center text-lg text-white/90">
           Best scores: <span className="font-festive font-semibold text-white">{board.join(' · ')}</span>

@@ -37,6 +37,19 @@ export async function ask<T = { ok: true }>(op: string, body: object, token?: st
   }
 }
 
+/**
+ * The clock of the server minus our own. A tablet from the drawer can be days
+ * wrong, and a challenge has to start on every screen at the same moment.
+ */
+export async function askSkew(): Promise<number> {
+  const before = Date.now();
+  const { now } = await ask<{ now: number }>('now', {});
+  const after = Date.now();
+  // An answer that took seconds says little about the time.
+  if (typeof now !== 'number' || after - before > 4000) throw new TvError('No internet right now. Try again.', 0);
+  return Math.round(now - (before + after) / 2);
+}
+
 export interface Doc {
   id: string;
   data: Record<string, unknown>;
@@ -53,7 +66,7 @@ export interface Doc {
 export function watch(
   at: { board: string; code: string },
   what: 'groups' | 'links',
-  only: { field: 'seat' | 'viewer'; is: string } | null,
+  only: { field: 'seat' | 'viewer' | 'kind'; is: string } | null,
   tell: (docs: Doc[], complete: boolean) => void,
   awaited?: () => boolean,
 ): () => void {
