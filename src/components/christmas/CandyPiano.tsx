@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Headphones, RotateCcw, Square } from 'lucide-react';
 import { Button, Choice, Confetti } from './kit';
 import { playNotes, sfx } from './sound';
+import { useAward, useStatus } from './tv/onair';
 
 const KEYS = [
   { key: 'A', note: 'C', hz: 261.63, colour: '#D7263D', stripe: '#DE4D60' },
@@ -62,6 +63,8 @@ export default function CandyPiano() {
   const song = way === 'free' ? null : SONGS[way];
   const finished = song !== null && at >= song.notes.length;
   const next = song && !finished ? song.notes[at][0] : null;
+  useStatus(song ? (finished ? `Bravo! ${song.title}` : song.title) : 'Playing freely', at, song?.notes.length ?? 0);
+  useAward('piano', finished, way === 'jingle' ? 3 : 2, `played ${song?.title ?? 'a song'}`);
 
   const silence = useCallback(() => {
     stopSong.current?.();
@@ -193,7 +196,7 @@ export default function CandyPiano() {
                   window.setTimeout(() => release(i), 150);
                 }
               }}
-              className={`relative flex h-[clamp(9rem,34vh,15rem)] flex-1 touch-none select-none flex-col items-center justify-end rounded-[2rem] pb-4 font-festive text-white shadow-lg transition-transform duration-75 focus:outline-none focus-visible:ring-4 focus-visible:ring-white ${pressed ? 'translate-y-2 brightness-125' : ''} ${glow ? 'ring-8 ring-white' : ''}`}
+              className={`relative flex h-48 h-[clamp(9rem,34vh,15rem)] flex-1 touch-none select-none flex-col items-center justify-end rounded-[2rem] pb-4 font-festive text-white shadow-lg transition-transform duration-75 focus:outline-none focus-visible:ring-4 focus-visible:ring-white ${pressed ? 'translate-y-2 brightness-125' : ''} ${glow ? 'ring-8 ring-white' : ''}`}
               style={{ background: `repeating-linear-gradient(-38deg, ${k.colour} 0 26px, ${k.stripe} 26px 40px)` }}
             >
               <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white text-2xl font-bold sm:h-16 sm:w-16 sm:text-3xl" style={{ color: k.colour }}>
@@ -207,11 +210,11 @@ export default function CandyPiano() {
       <div className="flex flex-wrap justify-center gap-2">
         {song &&
           (listening ? (
-            <Button look="berry" onClick={silence}>
+            <Button calm look="berry" onClick={silence}>
               <Square size={18} aria-hidden="true" /> Stop
             </Button>
           ) : (
-            <Button look="plain" onClick={listen}>
+            <Button calm look="plain" onClick={listen}>
               <Headphones size={20} aria-hidden="true" /> Listen to it
             </Button>
           ))}
@@ -221,7 +224,7 @@ export default function CandyPiano() {
           </Button>
         )}
       </div>
-      <p className="max-w-xl text-center text-white/80">
+      <p data-tv-aside="" className="max-w-xl text-center text-white/80">
         With a Makey Makey: hold EARTH in one hand, connect the holes A, S, D, F and G on the back to five clementines, and touch them.
       </p>
     </div>

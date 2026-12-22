@@ -6,6 +6,7 @@ import { Timer } from 'lucide-react';
 import { randomInt } from '@/lib/christmas/rng';
 import { Button, COLOURS, Confetti, useCountdown } from './kit';
 import { sfx } from './sound';
+import { useStatus } from './tv/onair';
 
 const TASKS: readonly { emoji: string; text: string; seconds?: number }[] = [
   { emoji: '🐧', text: 'Walk like a penguin to the wall and back.' },
@@ -77,8 +78,10 @@ export default function PartyWheel() {
   };
 
   const now = task === null ? null : TASKS[task];
+  useStatus(spinning ? 'Round and round…' : now ? 'Everybody moves!' : 'Who wants to spin?');
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-6 lg:flex-row lg:gap-12">
+    // Side by side also on a phone that is held sideways, so that everybody sees it turn.
+    <div className="flex flex-1 flex-col items-center justify-center gap-6 lg:flex-row lg:gap-12 [@media(max-height:30rem)]:flex-row">
       <Confetti burst={parties} />
       <div className="relative w-full max-w-[min(100%,58vh)]">
         <svg viewBox="-210 -225 420 435" className="block w-full" role="img" aria-label="A wheel with twelve Christmas tasks">
@@ -118,7 +121,7 @@ export default function PartyWheel() {
             <p className="font-festive text-2xl font-semibold text-white/90">{spinning ? 'Round and round…' : 'Who wants to spin?'}</p>
           )}
         </div>
-        <Button className="w-full max-w-xs text-2xl" onClick={spin} disabled={spinning}>
+        <Button size="big" className="w-full max-w-xs" onClick={spin} disabled={spinning}>
           Spin!
         </Button>
       </div>

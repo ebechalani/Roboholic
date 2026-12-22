@@ -11,6 +11,7 @@ import { HINT_MINUTES, ROOMS, STORY, opens, tidyAnswer, type EscapeSet } from '@
 import { Button, Choice, Confetti, Paper, clock } from './kit';
 import PuzzleView from './PuzzleView';
 import { sfx } from './sound';
+import { award, useOnAir, useStatus } from './tv/onair';
 
 const SAVE_KEY = 'rh-christmas:escape';
 
@@ -22,6 +23,8 @@ interface Game {
   /** When the time is up (hints move it closer). */
   endsAt: number;
   opened: string[];
+  /** Which group on the TV opened a lock. The next group on this tablet gets no stars for it. */
+  by: Record<string, string>;
   /** How many hints were used for each lock. */
   hints: Record<string, number>;
   /** When the last lock opened. */
@@ -33,7 +36,7 @@ function readGame(): Game | null {
   try {
     const g = JSON.parse(window.sessionStorage.getItem(SAVE_KEY) ?? 'null') as Partial<Game> | null;
     if (!g || !g.set || !(g.set in ROOMS) || typeof g.startedAt !== 'number' || typeof g.endsAt !== 'number' || !Array.isArray(g.opened)) return null;
-    return { set: g.set, cards: g.cards === true, startedAt: g.startedAt, endsAt: g.endsAt, opened: g.opened, hints: g.hints ?? {}, finishedAt: g.finishedAt ?? null };
+    return { set: g.set, cards: g.cards === true, startedAt: g.startedAt, endsAt: g.endsAt, opened: g.opened, by: g.by ?? {}, hints: g.hints ?? {}, finishedAt: g.finishedAt ?? null };
   } catch {
     return null;
   }
@@ -59,6 +62,7 @@ export default function EscapeRoom() {
   const [wrong, setWrong] = useState(0);
   const [parties, setParties] = useState(0);
   const [leaving, setLeaving] = useState(false);
+  const { group } = useOnAir();
 
   const change = (next: Game | null) => {
     setGame(next);
@@ -66,6 +70,9 @@ export default function EscapeRoom() {
   };
 
   const playing = game !== null && game.finishedAt === null;
+  const total = game ? ROOMS[game.set].locks.length : 0;
+  const openLocks = game?.opened.length ?? 0;
+  useStatus(!game ? '' : playing ? `${openLocks} of ${total} locks are open` : 'The workshop is open!', openLocks, total);
   useEffect(() => {
     if (!playing) return;
     const timer = window.setInterval(() => setNow(Date.now()), 500);
@@ -94,14 +101,15 @@ export default function EscapeRoom() {
           onChange={(v) => setCards(v === 'cards')}
         />
         <Button
-          className="px-10 text-xl"
+          calm
+          size="big"
           onClick={() => {
             const start = Date.now();
             setNow(start);
             setAt(0);
             setTyped('');
             setWrong(0);
-            change({ set, cards, startedAt: start, endsAt: start + ROOMS[set].minutes * 60_000, opened: [], hints: {}, finishedAt: null });
+            change({ set, cards, startedAt: start, endsAt: start + ROOMS[set].minutes * 60_000, opened: [], by: {}, hints: {}, finishedAt: null });
             sfx.bell();
           }}
         >
@@ -127,7 +135,9 @@ export default function EscapeRoom() {
           Your team needed {clock(seconds)} minutes and {hintsUsed === 0 ? 'no hints' : hintsUsed === 1 ? '1 hint' : `${hintsUsed} hints`}.
         </p>
         <p className="max-w-lg text-lg text-white/85">All the presents are safe. Now let somebody from your team explain the hardest lock.</p>
-        <Button onClick={() => change(null)}>Play again</Button>
+        <Button calm onClick={() => change(null)}>
+          Play again
+        </Button>
       </div>
     );
   }
@@ -153,7 +163,9 @@ export default function EscapeRoom() {
     }
     const opened = [...game.opened, lock.id];
     const all = opened.length === room.locks.length;
-    change({ ...game, opened, finishedAt: all ? Date.now() : null });
+    const by = { ...game.by, [lock.id]: group?.id ?? '' };
+    award('escape', opened.filter((id) => !by[id] || by[id] === group?.id).length, all ? `opened the workshop in ${clock(Math.round((Date.now() - game.startedAt) / 1000))}` : `opened ${opened.length} of ${total} locks`);
+    change({ ...game, opened, by, finishedAt: all ? Date.now() : null });
     setTyped('');
     setWrong(0);
     if (all) {
@@ -168,6 +180,14 @@ export default function EscapeRoom() {
 
   return (
     <div className="flex flex-1 flex-col gap-4">
+      {/* All teams have the same puzzles, so the TV gets a card of its own and not the codes. */}
+      <div data-tv-card="" className="hidden">
+        <div className="fixed left-0 top-0 z-40 flex h-full w-full flex-col items-center justify-center bg-gradient-to-b from-xmas-night to-xmas-dusk text-center font-festive font-bold">
+          <p className="text-[14vmin] leading-tight">{room.locks.map((l) => (game.opened.includes(l.id) ? '🔓' : '🔒')).join('')}</p>
+          <p className={`text-[24vmin] leading-tight tabular-nums ${left <= 300 ? 'text-xmas-gold' : ''}`}>{left > 0 ? clock(left) : `+${clock(-left)}`}</p>
+          <p className="text-[7vmin]">{hintsUsed === 0 ? 'No hints so far' : hintsUsed === 1 ? '1 hint' : `${hintsUsed} hints`}</p>
+        </div>
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div role="group" aria-label="The five locks" className="flex gap-2">
           {room.locks.map((l, i) => {
@@ -195,7 +215,7 @@ export default function EscapeRoom() {
       </div>
       {left <= 0 && <p className="rounded-2xl bg-white/10 px-4 py-2 text-center font-festive text-lg font-semibold">The time is up, but the presents still need you. Finish it!</p>}
 
-      <Paper className="flex flex-col gap-6">
+      <Paper data-tv-skip="" className="flex flex-col gap-6">
         <div className="text-center">
           <h2 className="font-festive text-2xl font-bold sm:text-3xl">
             Lock {at + 1}: {lock.title}
@@ -245,6 +265,7 @@ export default function EscapeRoom() {
             ))}
             {used < lock.hints.length && (
               <Button
+                calm
                 look="paper"
                 onClick={() => {
                   sfx.tap();
@@ -263,6 +284,7 @@ export default function EscapeRoom() {
           <div className="flex items-center gap-2 rounded-2xl bg-white/10 p-3">
             <span className="font-festive font-semibold">Stop this game?</span>
             <Button
+              calm
               look="berry"
               onClick={() => {
                 setLeaving(false);
@@ -271,12 +293,12 @@ export default function EscapeRoom() {
             >
               Yes
             </Button>
-            <Button look="plain" onClick={() => setLeaving(false)}>
+            <Button calm look="plain" onClick={() => setLeaving(false)}>
               No
             </Button>
           </div>
         ) : (
-          <Button look="plain" onClick={() => setLeaving(true)}>
+          <Button calm look="plain" onClick={() => setLeaving(true)}>
             Stop the game
           </Button>
         )}

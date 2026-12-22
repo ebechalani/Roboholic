@@ -92,8 +92,39 @@ body {
 .xmas-confetti { animation: xmas-confetti linear forwards; }
 .xmas-glow { animation: xmas-glow 3.6s ease-in-out infinite; }
 .xmas-wobble { animation: xmas-wobble 0.22s ease-in-out 2; }
+@keyframes xmas-drop {
+  to { transform: translateY(420px) rotate(24deg); opacity: 0; }
+}
+.xmas-drop { animation: xmas-drop 0.8s ease-in forwards; }
+@keyframes xmas-banner {
+  0% { opacity: 0; transform: scale(0.6); }
+  8% { opacity: 1; transform: scale(1.06); }
+  12%, 92% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.95); }
+}
+.xmas-banner { animation: xmas-banner 4.2s ease-out forwards; }
+@keyframes xmas-cheer {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgb(244 180 26 / 0); }
+  30%, 70% { transform: scale(1.04); box-shadow: 0 0 2.5em 0.6em rgb(244 180 26 / 0.85); }
+}
+.xmas-cheer { animation: xmas-cheer 1.4s ease-in-out 3; }
+@keyframes xmas-pop {
+  from { opacity: 0; transform: scale(0.7); }
+  60%  { opacity: 1; transform: scale(1.05); }
+}
+.xmas-pop { animation: xmas-pop 0.5s ease-out; }
 @media (prefers-reduced-motion: reduce) {
-  .xmas-flake, .xmas-confetti, .xmas-glow, .xmas-wobble { animation: none; }
+  .xmas-flake, .xmas-confetti, .xmas-glow, .xmas-wobble, .xmas-cheer, .xmas-pop { animation: none; }
+  .xmas-drop { animation: none; opacity: 0; }
+}
+/* Squares on an iPad from before 2021, which does not know aspect-ratio. */
+@supports not (aspect-ratio: 1) {
+  .aspect-square:not(.flex-col)::before { content: ''; display: block; padding-top: 100%; }
+}
+/* The same tablets do not know inset either. (Where a game has two sizes for
+   one thing, h-16 h-[clamp(…)], the first is for browsers without clamp.) */
+@supports not (inset: 0) {
+  .inset-0 { top: 0; right: 0; bottom: 0; left: 0; }
 }
 /* The height of the window, for boards that have to fit in it. svh leaves out
    the browser's own bars; tablets from before 2022 do not know it. */

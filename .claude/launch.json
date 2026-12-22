@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "lab-demo",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["C:/Users/PC/AppData/Local/Temp/claude/e57d4bfbb4c1d21a/9e6718f9-32b4-4a8f-8037-a30a32ff0552/scratchpad/lab-dev.cjs"],
+      "port": 3100
+    },
+    {
+      "name": "production-check",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["C:/Users/PC/AppData/Local/Temp/claude/e57d4bfbb4c1d21a/9e6718f9-32b4-4a8f-8037-a30a32ff0552/scratchpad/prod-start.cjs"],
+      "port": 3100
+    }
+  ]
+}

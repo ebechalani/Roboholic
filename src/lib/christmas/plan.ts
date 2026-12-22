@@ -608,8 +608,11 @@ export const TONIGHT: readonly { title: string; items: readonly string[] }[] = [
     title: 'Charge and test',
     items: [
       'Charge tablets, laptops, robots and Tello batteries.',
-      'Open the games page once on every device and play one game with sound. No sound on an iPad? Switch its silent mode off.',
+      'iPads: they need iPadOS 13 or newer (Settings, General, About). So that they do not go dark: Settings, Display & Brightness, Auto-Lock, Never.',
+      'Load the games page again on every device: you must see the button “Show us on the TV”. Play one game with sound. No sound on an iPad? Switch its silent mode off.',
       'Try the projector and the speakers.',
+      'Live TV, in the rooms of the camp: connect a laptop to each TV, open /christmas/tv, press Start, put one tablet on it and play the small maze. It must move on the TV too. Tomorrow there is a new number.',
+      'Each TV: switch off its “auto power off” (on many sets it ends after four hours). Each laptop: charger in, lid open, no updates in the morning.',
     ],
   },
   {
@@ -620,6 +623,7 @@ export const TONIGHT: readonly { title: string; items: readonly string[] }[] = [
       'Answer cards for the quiz, one page for each team.',
       'Hunt cards, one set, for a group of mixed ages.',
       'Workshop cards, only if you hide them in the room.',
+      'The ten paper games, once for each room, and a few puzzles: without power you cannot print.',
     ],
   },
   {
@@ -630,7 +634,7 @@ export const TONIGHT: readonly { title: string; items: readonly string[] }[] = [
       'Ages 8–9: clementines, dry spaghetti, small marshmallows or play dough.',
       'Ages 10–12: LEDs, CR2032 coin cells, copper tape, card, paper clips.',
       'Ages 13–15: LEDs, 220 Ω resistors, passive buzzers, cardboard.',
-      'Everybody: snacks, wipes and something for the treasure.',
+      'Everybody: plain and squared paper, pencils, dice, snacks, wipes and something for the treasure.',
     ],
   },
   {

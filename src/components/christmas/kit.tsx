@@ -1,7 +1,7 @@
 'use client';
 
 /** Pieces every Christmas game is made of: the frame, buttons, confetti, a countdown. */
-import { useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type HTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import { ArrowLeft, Maximize, Minimize, Volume2, VolumeX } from 'lucide-react';
 import type { GameInfo } from '@/lib/christmas/games';
 import { seededRng } from '@/lib/christmas/rng';
@@ -27,22 +27,134 @@ const BUTTONS = {
   paper: 'bg-white text-xmas-ink ring-1 ring-inset ring-[#D9CDB4] hover:bg-[#FFF3DA]',
 } as const;
 
-/** A big button, easy to hit with a small finger. */
+// Sizes are a choice and not a class name: of two classes for the same thing
+// the one that comes later in the style sheet wins, not the one written last.
+const SIZES = {
+  icon: 'px-3 py-2.5 text-base',
+  normal: 'px-5 py-2.5 text-base',
+  /** The one button of a page that everybody looks for. */
+  big: 'px-10 py-3 text-2xl',
+} as const;
+
+/** When a button was last pressed, anywhere on the page. */
+let lastPress = -Infinity;
+
+/**
+ * A button, easy to hit with a small finger. Children tap twice: the second
+ * tap does nothing on a `calm` button, whether it is the same one or has just
+ * appeared under the finger.
+ */
 export function Button({
   look = 'gold',
+  size = 'normal',
+  calm = false,
   className = '',
+  onClick,
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { look?: keyof typeof BUTTONS }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { look?: keyof typeof BUTTONS; size?: keyof typeof SIZES; calm?: boolean }) {
   return (
     <button
       type="button"
       {...rest}
-      className={`inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl px-5 py-2.5 font-festive text-base font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${BUTTONS[look]} ${RING} ${className}`}
+      onClick={(e) => {
+        const now = performance.now();
+        if (calm && now - lastPress < 600) return;
+        lastPress = now;
+        onClick?.(e);
+      }}
+      className={`inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl font-festive font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${SIZES[size]} ${BUTTONS[look]} ${RING} ${className}`}
     />
   );
 }
 
-/** A row of choices, one of them picked. */
+/** A key that is held down counts once. */
+const once = (e: ReactKeyboardEvent) => {
+  if (e.repeat) e.preventDefault();
+};
+
+/**
+ * For a button that is hit in a hurry: `<Button {...quick(fire)}>`. It works as
+ * soon as the finger comes down, also while another finger rests on the glass
+ * (a tablet then sends no click at all). A click without a pointer is the
+ * keyboard. No menu opens on it.
+ * `act` gets the time of the finger: a slow tablet tells of it later.
+ */
+export const quick = (act: (at: number) => void) => ({
+  onPointerDown: (e: PointerEvent) => {
+    if (e.button === 0) act(e.timeStamp);
+  },
+  onClick: (e: MouseEvent) => {
+    if (e.detail === 0) act(e.timeStamp);
+  },
+  onKeyDown: once,
+  onContextMenu: (e: MouseEvent) => e.preventDefault(),
+});
+
+/** Also works while another finger rests on the glass, but there is no hurry: somebody who pushes the page up on this button does not press it. */
+export const anyFinger = (act: () => void) => ({
+  onClick: act,
+  onPointerDown: (e: PointerEvent) => {
+    if (!e.isPrimary) act();
+  },
+  onKeyDown: once,
+});
+
+/** Seconds that a HoldButton wants to be held. */
+const HOLD = 1.5;
+
+/** For something that cannot be undone, or that a child should not press by the way: it works only when it is held down for a moment. */
+export function HoldButton({ onHold, className = '', children, ...rest }: Omit<Parameters<typeof Button>[0], 'onClick'> & { onHold(): void }) {
+  const [held, setHeld] = useState(false);
+  const act = useRef(onHold);
+  useEffect(() => {
+    act.current = onHold;
+  });
+  useEffect(() => {
+    if (!held) return;
+    const timer = window.setTimeout(() => {
+      setHeld(false);
+      act.current();
+    }, HOLD * 1000);
+    return () => window.clearTimeout(timer);
+  }, [held]);
+  const stop = () => setHeld(false);
+  return (
+    <Button
+      {...rest}
+      className={`relative touch-none select-none overflow-hidden ${className}`}
+      onPointerDown={(e) => e.button === 0 && setHeld(true)}
+      onPointerUp={stop}
+      onPointerLeave={stop}
+      onPointerCancel={stop}
+      onBlur={stop}
+      onKeyDown={(e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        setHeld(true);
+      }}
+      onKeyUp={stop}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <span aria-hidden="true" className="absolute left-0 top-0 h-full bg-black/25" style={{ width: held ? '100%' : 0, transition: held ? `width ${HOLD}s linear` : 'none' }} />
+      <span className="relative inline-flex items-center gap-2">{children}</span>
+    </Button>
+  );
+}
+
+/**
+ * For a picture that fingers draw on: the page under it stays where it is, and
+ * the pencil of an iPad draws and does not try to write words.
+ */
+export function useStill(ref: RefObject<Element>): void {
+  useEffect(() => {
+    const el = ref.current;
+    const still = (e: Event) => e.preventDefault();
+    el?.addEventListener('touchmove', still, { passive: false });
+    return () => el?.removeEventListener('touchmove', still);
+  }, [ref]);
+}
+
+/** A row of choices, one of them picked. Tapping the one that is on already does nothing. */
 export function Choice<T extends string | number>({
   label,
   value,
@@ -57,7 +169,7 @@ export function Choice<T extends string | number>({
   disabled?: boolean;
 }) {
   return (
-    <div role="group" aria-label={label} className="flex flex-wrap justify-center gap-2">
+    <div data-tv-aside="" role="group" aria-label={label} className="flex flex-wrap justify-center gap-2">
       {options.map((o) => {
         const on = o.value === value;
         return (
@@ -66,7 +178,7 @@ export function Choice<T extends string | number>({
             type="button"
             disabled={disabled}
             aria-pressed={on}
-            onClick={() => onChange(o.value)}
+            onClick={() => on || onChange(o.value)}
             className={`min-h-[48px] rounded-2xl px-4 py-2 font-festive font-semibold transition-colors disabled:opacity-40 ${RING} ${
               on ? 'bg-xmas-gold text-xmas-ink' : 'bg-white/10 text-white ring-1 ring-inset ring-white/25 hover:bg-white/20'
             }`}
@@ -81,12 +193,12 @@ export function Choice<T extends string | number>({
 }
 
 /** A sheet of cream paper on the night sky. */
-export function Paper({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <div className={`rounded-3xl bg-xmas-cream p-5 text-xmas-ink shadow-xl sm:p-7 ${className}`}>{children}</div>;
+export function Paper({ className = '', ...rest }: HTMLAttributes<HTMLDivElement>) {
+  return <div {...rest} className={`rounded-3xl bg-xmas-cream p-5 text-xmas-ink shadow-xl sm:p-7 ${className}`} />;
 }
 
-/** The frame of a game: way back, title, sound and full screen. */
-export function GameFrame({ game, onExit, children }: { game: GameInfo; onExit(): void; children: ReactNode }) {
+/** The frame of a game: the way `back`, title, sound and full screen. `tools` stand before the sound switch. */
+export function GameFrame({ game, onExit, back = 'All games', tools, children }: { game: GameInfo; onExit(): void; back?: string; tools?: ReactNode; children: ReactNode }) {
   const [muted, setMuted] = useMuted();
   const [full, setFull] = useState(false);
   const canFull = typeof document !== 'undefined' && document.fullscreenEnabled;
@@ -104,22 +216,30 @@ export function GameFrame({ game, onExit, children }: { game: GameInfo; onExit()
   };
 
   const icon = `flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10 text-white hover:bg-white/20 ${RING}`;
-  // For small fingers on a tablet: two quick taps do not zoom, and a long press does not mark text
-  // (except where a code is typed).
+  // For small fingers on a tablet: neither two quick taps nor two fingers zoom, and a long press does
+  // not mark text (except where a code is typed).
   return (
-    <div className={`flex min-h-screen touch-manipulation flex-col bg-gradient-to-b from-xmas-night to-xmas-dusk text-white print:block print:min-h-0 print:bg-none ${game.id === 'escape' ? '' : 'select-none'}`}>
+    <div
+      data-tv-bare=""
+      className={`flex min-h-screen touch-pan-x touch-pan-y flex-col bg-gradient-to-b from-xmas-night to-xmas-dusk text-white print:block print:min-h-0 print:bg-none ${game.id === 'escape' ? '' : 'select-none'}`}
+      onClick={(e) => {
+        // A button that was clicked keeps the keys: the space bar would press it again instead of playing.
+        if (e.detail > 0 && document.activeElement instanceof HTMLButtonElement) document.activeElement.blur();
+      }}
+    >
       {/* Pulling the page down reloads it on some tablets, and the game would be lost. */}
       <style>{'html { overscroll-behavior-y: none; }'}</style>
-      <header className="flex items-center gap-2 px-3 py-3 sm:px-5 print:hidden">
+      <header data-tv-blank="" className="flex items-center gap-2 px-3 py-3 sm:px-5 print:hidden">
         <button type="button" onClick={onExit} className={`${icon} w-auto gap-2 px-4 font-festive font-semibold`}>
           <ArrowLeft size={20} aria-hidden="true" />
-          <span className="hidden sm:inline">All games</span>
-          <span className="sr-only sm:hidden">All games</span>
+          <span className="hidden sm:inline">{back}</span>
+          <span className="sr-only sm:hidden">{back}</span>
         </button>
         <h1 className="min-w-0 flex-1 truncate text-center font-festive text-xl font-semibold sm:text-2xl">
           <span aria-hidden="true">{game.emoji} </span>
           {game.title}
         </h1>
+        {tools}
         <button type="button" onClick={() => setMuted(!muted)} aria-pressed={muted} aria-label={muted ? 'Switch the sound on' : 'Switch the sound off'} className={icon}>
           {muted ? <VolumeX size={22} aria-hidden="true" /> : <Volume2 size={22} aria-hidden="true" />}
         </button>
@@ -129,7 +249,10 @@ export function GameFrame({ game, onExit, children }: { game: GameInfo; onExit()
           </button>
         )}
       </header>
-      <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-3 pb-8 sm:px-5 print:max-w-none print:p-0">{children}</div>
+      {/* The marks say what the live TV shows: this box, without the empty space in it. */}
+      <div data-tv-view="" data-tv-fill="" className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-3 pb-8 sm:px-5 print:max-w-none print:p-0">
+        {children}
+      </div>
     </div>
   );
 }
@@ -219,6 +342,30 @@ export function useCountdown(onEnd: () => void): {
     setLeft((l) => Math.max(0, l - seconds));
   }, []);
   return { left, running, start, stop, take };
+}
+
+/**
+ * A short rest after `scene` changes. Children tap twice, or are still
+ * hammering when a game ends: the next tap must not press the button that has
+ * just appeared under the finger. `resting` is the class for the box around it.
+ */
+export function useRest(scene: string, ms = 700): { calm: boolean; resting: string } {
+  const [settled, setSettled] = useState(scene);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettled(scene), ms);
+    return () => window.clearTimeout(timer);
+  }, [scene, ms]);
+  const calm = settled === scene;
+  return { calm, resting: calm ? '' : 'pointer-events-none' };
+}
+
+/**
+ * Whether this is the key with that letter: by its place or by what it types.
+ * On a laptop set to Arabic or French another letter lives there, and on a
+ * French keyboard the A is printed where others have the Q.
+ */
+export function isKey(e: KeyboardEvent, letter: string): boolean {
+  return e.code === `Key${letter}` || e.key.toUpperCase() === letter || (letter === 'A' && e.code === 'KeyQ');
 }
 
 /** 754 → '12:34'. */

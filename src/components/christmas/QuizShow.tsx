@@ -11,6 +11,8 @@ import { QUIZ_LENGTH, QUIZ_LEVELS, drawQuiz, type AskedQuestion, type QuizLevel 
 import { Button, Choice, Confetti, Paper, useCountdown } from './kit';
 import { sfx } from './sound';
 import { ScoreBoard, TEAMS, winnerText } from './teams';
+import { GOALS, steps } from '@/lib/christmas/tv';
+import { useAward, useStatus } from './tv/onair';
 
 const POINTS = 10;
 const LETTERS = ['A', 'B', 'C', 'D'];
@@ -34,6 +36,13 @@ export default function QuizShow() {
     sfx.bell();
   });
 
+  const questions = game?.length ?? 0;
+  const over = game !== null && n >= questions;
+  /** Right answers of the best team. */
+  const top = Math.max(0, ...scores) / POINTS;
+  useStatus(!game ? '' : over ? 'The quiz is over' : `Question ${n + 1} of ${questions}`, n, questions);
+  useAward('quiz', over && top > 0, steps((100 * top) / Math.max(1, questions), GOALS.quiz), `had ${top} of ${questions} quiz questions right`);
+
   const start = () => {
     setGame(drawQuiz(level, Math.random, length));
     setN(0);
@@ -53,7 +62,7 @@ export default function QuizShow() {
         <Choice label="Level" value={level} options={(Object.keys(QUIZ_LEVELS) as QuizLevel[]).map((l) => ({ value: l, label: QUIZ_LEVELS[l].label, note: QUIZ_LEVELS[l].ages }))} onChange={setLevel} />
         <Choice label="Teams" value={teams} options={[1, 2, 3, 4, 5, 6].map((t) => ({ value: t, label: t === 1 ? 'Alone' : `${t} teams` }))} onChange={setTeams} />
         <Choice label="Questions" value={length} options={[5, 10].map((q) => ({ value: q, label: `${q} questions` }))} onChange={setLength} />
-        <Button className="px-10 text-xl" onClick={start}>
+        <Button size="big" onClick={start}>
           Start the show
         </Button>
       </div>
@@ -73,8 +82,10 @@ export default function QuizShow() {
         <p className="font-festive text-4xl font-bold sm:text-5xl">{alone ? `${scores[0] / POINTS} of ${game.length} right!` : winnerText(scores)}</p>
         {!alone && <ScoreBoard scores={scores} />}
         <div className="flex flex-wrap justify-center gap-2">
-          <Button onClick={start}>New questions</Button>
-          <Button look="plain" onClick={() => setGame(null)}>
+          <Button calm onClick={start}>
+            New questions
+          </Button>
+          <Button calm look="plain" onClick={() => setGame(null)}>
             Change level or teams
           </Button>
         </div>
@@ -202,14 +213,14 @@ export default function QuizShow() {
               })}
             </div>
           )}
-          <Button className="px-10 text-xl" onClick={next}>
+          <Button calm size="big" onClick={next}>
             {n + 1 >= game.length ? 'Show the result' : 'Next question'}
           </Button>
         </div>
       ) : (
         !alone && (
           <div className="flex justify-center">
-            <Button className="px-8 text-xl" onClick={() => show(null)}>
+            <Button calm size="big" onClick={() => show(null)}>
               <Eye size={22} aria-hidden="true" /> Show the answer
             </Button>
           </div>

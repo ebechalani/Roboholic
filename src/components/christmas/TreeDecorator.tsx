@@ -9,9 +9,13 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { Lightbulb, Printer, RotateCcw, Undo2 } from 'lucide-react';
 import { Button, COLOURS } from './kit';
 import { sfx } from './sound';
+import { GOALS } from '@/lib/christmas/tv';
+import { useStatus, useSteps } from './tv/onair';
 
 const W = 600;
 const H = 700;
+/** A small child with ten fingers hangs hundreds. (A TV takes 300 candy canes, see tv/guard.ts.) */
+const MOST = 250;
 
 type Kind = 'red' | 'gold' | 'blue' | 'star' | 'bell' | 'cane' | 'bow' | 'robot' | 'gear' | 'flake';
 
@@ -175,6 +179,8 @@ export default function TreeDecorator() {
   const [asking, setAsking] = useState(false);
   const svgRef = useRef<SVGSVGElement>(null);
   const nextId = useRef(1);
+  useStatus(`${hung.length} ${hung.length === 1 ? 'decoration' : 'decorations'}${lights ? ', the lights are on' : ''}`);
+  useSteps('tree', hung.length, GOALS.tree, `hung ${hung.length} decorations on the tree`);
 
   const change = useCallback(
     (next: Hung[]) => {
@@ -195,7 +201,8 @@ export default function TreeDecorator() {
 
   const hang = useCallback(
     (kind: Kind, at: { x: number; y: number }) => {
-      change([...hung, { id: nextId.current++, kind, ...at }]);
+      // On a full tree the oldest one falls off: it is far behind the others.
+      change([...hung.slice(1 - MOST), { id: nextId.current++, kind, ...at }]);
       sfx.good();
     },
     [change, hung],
@@ -260,6 +267,7 @@ export default function TreeDecorator() {
     <div className="flex flex-1 flex-col items-center gap-4 lg:flex-row lg:items-start lg:justify-center lg:gap-8 print:block">
       <div className="w-full max-w-[min(100%,56vh)] lg:max-w-[min(56%,70vh)] print:mx-auto print:max-w-[150mm]">
         <svg
+          data-tv-view=""
           ref={svgRef}
           viewBox={`0 0 ${W} ${H}`}
           role="img"
@@ -365,6 +373,7 @@ export default function TreeDecorator() {
           <div className="flex items-center justify-center gap-2 rounded-2xl bg-white/10 p-3">
             <span className="font-festive font-semibold">Start a new tree?</span>
             <Button
+              calm
               look="berry"
               onClick={() => {
                 change([]);
@@ -373,12 +382,12 @@ export default function TreeDecorator() {
             >
               Yes
             </Button>
-            <Button look="plain" onClick={() => setAsking(false)}>
+            <Button calm look="plain" onClick={() => setAsking(false)}>
               No
             </Button>
           </div>
         ) : (
-          <Button look="plain" disabled={hung.length === 0} onClick={() => setAsking(true)}>
+          <Button calm look="plain" disabled={hung.length === 0} onClick={() => setAsking(true)}>
             <RotateCcw size={20} aria-hidden="true" /> New tree
           </Button>
         )}

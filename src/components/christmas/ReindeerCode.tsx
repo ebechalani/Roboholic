@@ -38,6 +38,7 @@ import {
 } from '@/lib/christmas/reindeer';
 import { Button, COLOURS, Choice, Confetti } from './kit';
 import { sfx } from './sound';
+import { useAward, useStatus } from './tv/onair';
 
 const DONE_KEY = 'rh-christmas:reindeer';
 const CELL = 100;
@@ -167,6 +168,8 @@ export default function ReindeerCode() {
   const running = run !== null && run.at < run.frames.length - 1;
   const frame: Frame = run ? run.frames[run.at] : { ...world.start, facing: level.facing, angle: level.facing * 90, gifts: 0, at: null, event: 'start' };
   const result = run && !running ? run.outcome : null;
+  useStatus(`Level ${index + 1}: ${level.title}`, world.gifts.filter((_, i) => frame.gifts & (1 << i)).length, world.gifts.length);
+  useAward('reindeer', result === 'home', level.id, `solved “${level.title}”`);
 
   // Show the next picture of the run.
   useEffect(() => {
@@ -322,7 +325,8 @@ export default function ReindeerCode() {
       </div>
 
       <div className="grid flex-1 gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-        <div className="flex flex-col gap-3">
+        {/* The live TV shows the map and not the orders: they are the answer for the other groups. */}
+        <div data-tv-view="" className="flex flex-col gap-3 self-start">
           <p aria-live="polite" className={`min-h-[3.5rem] rounded-2xl px-4 py-3 text-center font-festive text-lg font-medium leading-snug ${result && result !== 'home' ? 'bg-[#7A1F33]' : result === 'home' ? 'bg-[#1E7A4B]' : 'bg-white/10'}`}>
             {say}
           </p>
@@ -372,10 +376,18 @@ export default function ReindeerCode() {
           {result === 'home' ? (
             <div className="flex flex-col items-center gap-3 rounded-3xl bg-white/10 p-6 text-center">
               <p className="font-festive text-3xl font-bold">Well done!</p>
-              {!allDone && <Button onClick={() => open(mode, index + 1)}>Next level</Button>}
-              {allDone && nextMode && <Button onClick={() => open(nextMode.value, 0)}>Try {nextMode.label}</Button>}
+              {!allDone && (
+                <Button calm onClick={() => open(mode, index + 1)}>
+                  Next level
+                </Button>
+              )}
+              {allDone && nextMode && (
+                <Button calm onClick={() => open(nextMode.value, 0)}>
+                  Try {nextMode.label}
+                </Button>
+              )}
               {allDone && !nextMode && <p className="text-white/85">You solved the hardest level. Can you explain it to somebody?</p>}
-              <Button look="plain" onClick={() => setRun(null)}>
+              <Button calm look="plain" onClick={() => setRun(null)}>
                 Show my program
               </Button>
             </div>
@@ -484,11 +496,11 @@ export default function ReindeerCode() {
 
               <div className="grid grid-cols-2 gap-2">
                 {running ? (
-                  <Button look="berry" className="col-span-2 text-lg" onClick={() => setRun(null)}>
+                  <Button calm look="berry" className="col-span-2 text-lg" onClick={() => setRun(null)}>
                     <Square size={20} aria-hidden="true" /> Stop
                   </Button>
                 ) : (
-                  <Button look="pine" className="col-span-2 text-lg" onClick={go}>
+                  <Button calm look="pine" className="col-span-2 text-lg" onClick={go}>
                     <Play size={22} aria-hidden="true" /> Go
                   </Button>
                 )}

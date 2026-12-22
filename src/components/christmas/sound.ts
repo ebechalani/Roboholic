@@ -5,11 +5,13 @@
  * they also work when the Wi-Fi at the camp does not. One switch silences
  * all of them and is remembered on this device.
  */
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 
 const MUTE_KEY = 'rh-christmas:muted';
 
 let context: AudioContext | null = null;
+/** The browser lets us make sounds now. */
+let running = false;
 let muted: boolean | null = null;
 const listeners = new Set<() => void>();
 
@@ -47,6 +49,19 @@ export function useMuted(): [boolean, (on: boolean) => void] {
   return [value, setMuted];
 }
 
+/** Whether the browser lets us make sounds. Before the first tap, click or key it does not. */
+export function useSoundAllowed(): boolean {
+  useEffect(() => void audio(), []);
+  return useSyncExternalStore(
+    (tell) => {
+      listeners.add(tell);
+      return () => listeners.delete(tell);
+    },
+    () => running,
+    () => true,
+  );
+}
+
 /** The browser only allows sound after a tap, a click or a key. */
 function audio(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -54,7 +69,15 @@ function audio(): AudioContext | null {
   const Context = window.AudioContext ?? (window as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!Context) return null;
   try {
-    context ??= new Context();
+    if (!context) {
+      const made = (context = new Context());
+      const look = () => {
+        running = made.state === 'running';
+        listeners.forEach((tell) => tell());
+      };
+      made.addEventListener('statechange', look);
+      running = made.state === 'running';
+    }
     // Asleep until the first tap, and again after an iPad was locked ("interrupted").
     if (context.state !== 'running') void context.resume().catch(() => undefined);
     return context;
@@ -69,6 +92,8 @@ function audio(): AudioContext | null {
  * down: without this they would stay silent on an iPad. Returns the way to stop.
  */
 export function keepSoundAwake(): () => void {
+  // Chrome looks for its voices when somebody asks for the first time, and that first answer is empty.
+  if (typeof speechSynthesis !== 'undefined') speechSynthesis.getVoices();
   const wake = () => {
     if (!readMuted()) audio();
   };
@@ -137,3 +162,15 @@ export const sfx = {
       { hz: 1319, at: 0.39, long: 0.55, loud: 0.15 },
     ]),
 } as const;
+
+/** Say something aloud, for those who cannot read yet. Only with an English voice: another one makes a riddle of it. */
+export function speak(text: string): void {
+  if (readMuted() || !running || typeof speechSynthesis === 'undefined') return;
+  const voice = speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().startsWith('en'));
+  if (!voice) return;
+  const words = new SpeechSynthesisUtterance(text);
+  words.voice = voice;
+  words.lang = voice.lang;
+  speechSynthesis.cancel();
+  speechSynthesis.speak(words);
+}

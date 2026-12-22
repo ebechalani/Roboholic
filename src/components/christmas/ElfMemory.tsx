@@ -6,6 +6,7 @@ import { makeMemoryDeck, type MemoryCard } from '@/lib/christmas/pictures';
 import { Button, Choice, Confetti } from './kit';
 import { sfx } from './sound';
 import { ScoreBoard, TEAMS, winnerText } from './teams';
+import { useAward, useStatus } from './tv/onair';
 
 const SIZES = [
   { value: 6, label: '6 pairs', note: 'Easy' },
@@ -24,6 +25,10 @@ export default function ElfMemory() {
   const [tries, setTries] = useState(0);
   const [parties, setParties] = useState(0);
   const timer = useRef<number | null>(null);
+  const all = deck ? deck.length / 2 : 0;
+  const got = Object.keys(found).length;
+  useStatus(deck ? `${got} of ${all} pairs` : '', got, all);
+  useAward('memory', deck !== null && got === all, SIZES.findIndex((s) => s.value === all) + 1, `found all ${all} pairs`);
 
   useEffect(
     () => () => {
@@ -48,7 +53,7 @@ export default function ElfMemory() {
         <p className="max-w-md text-lg text-white/90">Turn two cards. If the pictures match, you keep them and play again. If not, it is the next team’s turn.</p>
         <Choice label="How many pairs" value={pairs} options={SIZES} onChange={setPairs} />
         <Choice label="How many teams" value={teams} options={[1, 2, 3, 4].map((n) => ({ value: n, label: n === 1 ? '1 player' : `${n} teams` }))} onChange={setTeams} />
-        <Button className="px-10 text-xl" onClick={start}>
+        <Button size="big" onClick={start}>
           Start
         </Button>
       </div>
@@ -95,10 +100,10 @@ export default function ElfMemory() {
           {Object.keys(found).length} of {deck.length / 2} pairs, {tries} {tries === 1 ? 'try' : 'tries'}
         </p>
       )}
-      {/* As wide as the window is high, so the last row is never below the edge. */}
+      {/* As wide as the window is high, so the last row is not below the edge. On a low phone the cards stay large enough for a finger. */}
       <div
         className={`grid w-full gap-2 sm:gap-3 ${deck.length === 20 ? 'max-w-3xl grid-cols-4 sm:grid-cols-5' : 'max-w-2xl grid-cols-4'}`}
-        style={{ maxWidth: `min(48rem, calc((var(--screen) - 12.5rem) * ${deck.length === 20 ? 1.25 : 16 / deck.length}))` }}
+        style={{ maxWidth: `min(48rem, max(20rem, calc((var(--screen) - 14.75rem) * ${deck.length === 20 ? 1.25 : 16 / deck.length})))` }}
       >
         {deck.map((card, i) => {
           const owner = found[card.picture.id];
@@ -112,7 +117,7 @@ export default function ElfMemory() {
               className="relative aspect-square rounded-2xl [perspective:700px] focus:outline-none focus-visible:ring-4 focus-visible:ring-white"
             >
               <span className={`absolute inset-0 rounded-2xl transition-transform duration-300 [transform-style:preserve-3d] motion-reduce:transition-none ${up ? '[transform:rotateY(180deg)]' : ''}`}>
-                <span className="absolute inset-0 flex items-center justify-center rounded-2xl bg-xmas-berry shadow-md [backface-visibility:hidden]">
+                <span className="absolute inset-0 flex items-center justify-center rounded-2xl bg-xmas-berry shadow-md [-webkit-backface-visibility:hidden] [backface-visibility:hidden]">
                   <svg viewBox="-30 -30 60 60" className="h-2/3 w-2/3" aria-hidden="true">
                     <g stroke="#FFFFFF" strokeOpacity={0.75} strokeWidth={4} strokeLinecap="round" fill="none">
                       {[0, 60, 120].map((a) => (
@@ -122,10 +127,10 @@ export default function ElfMemory() {
                   </svg>
                 </span>
                 <span
-                  className="absolute inset-0 flex items-center justify-center rounded-2xl bg-xmas-cream shadow-md [backface-visibility:hidden] [transform:rotateY(180deg)]"
+                  className="absolute inset-0 flex items-center justify-center rounded-2xl bg-xmas-cream shadow-md [-webkit-backface-visibility:hidden] [backface-visibility:hidden] [transform:rotateY(180deg)]"
                   style={owner !== undefined && teams > 1 ? { boxShadow: `inset 0 0 0 6px ${TEAMS[owner].colour}` } : undefined}
                 >
-                  <span className={`text-[clamp(1.9rem,min(9vw,9vh),4.5rem)] leading-none ${owner !== undefined ? 'opacity-60' : ''}`} aria-hidden="true">
+                  <span className={`text-[2.5rem] text-[clamp(1.9rem,min(9vw,9vh),4.5rem)] leading-none ${owner !== undefined ? 'opacity-60' : ''}`} aria-hidden="true">
                     {card.picture.emoji}
                   </span>
                 </span>
@@ -135,7 +140,7 @@ export default function ElfMemory() {
         })}
       </div>
       {finished ? (
-        <div className="flex flex-col items-center gap-3 text-center">
+        <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-3 text-center">
           <p className="font-festive text-3xl font-bold">{teams > 1 ? winnerText(scores) : `All found, in ${tries} tries!`}</p>
           <div className="flex flex-wrap justify-center gap-2">
             <Button onClick={start}>Play again</Button>
@@ -145,7 +150,7 @@ export default function ElfMemory() {
           </div>
         </div>
       ) : (
-        <Button look="plain" onClick={() => setDeck(null)}>
+        <Button data-tv-aside="" look="plain" onClick={() => setDeck(null)}>
           Stop this game
         </Button>
       )}

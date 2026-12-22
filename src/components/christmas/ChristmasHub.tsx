@@ -5,52 +5,15 @@
  * in the address (`/christmas#quiz`), so a coach can open one directly and
  * the back button returns to the games.
  */
-import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ClipboardList, Users } from 'lucide-react';
-import { AGES, GAMES, gameById, type AgeId, type GameId, type GameInfo } from '@/lib/christmas/games';
+import { AGES, GAMES, gameById, type AgeId, type GameInfo } from '@/lib/christmas/games';
 import { GameFrame, Garland, Snowfall } from './kit';
+import { SCREENS, fetchAllGames } from './screens';
 import { keepSoundAwake } from './sound';
-
-function Loading() {
-  return (
-    <p role="status" className="flex flex-1 items-center justify-center font-festive text-2xl font-semibold text-white/90">
-      One moment…
-    </p>
-  );
-}
-
-// Each game is fetched on its own, so the page opens quickly on a phone.
-// (Next needs the options written out for every one of them.)
-const SCREENS: Record<GameId, ComponentType> = {
-  tree: dynamic(() => import('./TreeDecorator'), { ssr: false, loading: Loading }),
-  patterns: dynamic(() => import('./PatternLights'), { ssr: false, loading: Loading }),
-  reindeer: dynamic(() => import('./ReindeerCode'), { ssr: false, loading: Loading }),
-  memory: dynamic(() => import('./ElfMemory'), { ssr: false, loading: Loading }),
-  catcher: dynamic(() => import('./GiftCatcher'), { ssr: false, loading: Loading }),
-  piano: dynamic(() => import('./CandyPiano'), { ssr: false, loading: Loading }),
-  bingo: dynamic(() => import('./BingoCaller'), { ssr: false, loading: Loading }),
-  wheel: dynamic(() => import('./PartyWheel'), { ssr: false, loading: Loading }),
-  quiz: dynamic(() => import('./QuizShow'), { ssr: false, loading: Loading }),
-  escape: dynamic(() => import('./EscapeRoom'), { ssr: false, loading: Loading }),
-};
-
-/** Fetch every game quietly, so they all still open when the Wi-Fi drops. */
-function fetchAllGames(): void {
-  void Promise.allSettled([
-    import('./TreeDecorator'),
-    import('./PatternLights'),
-    import('./ReindeerCode'),
-    import('./ElfMemory'),
-    import('./GiftCatcher'),
-    import('./CandyPiano'),
-    import('./BingoCaller'),
-    import('./PartyWheel'),
-    import('./QuizShow'),
-    import('./EscapeRoom'),
-  ]);
-}
+import { StayOn, TvButton, TvChip, TvDialog, TvNotice } from './tv/OnTv';
+import { comeBack, hasPlace, setGame } from './tv/onair';
 
 function GameTile({ game, onOpen }: { game: GameInfo; onOpen(): void }) {
   const ages = game.ages.length === AGES.length ? 'All ages' : `Ages ${game.ages[0].split('-')[0]}–${game.ages[game.ages.length - 1].split('-')[1]}`;
@@ -114,22 +77,41 @@ export default function ChristmasHub() {
   const [open, setOpen] = useState<GameInfo | null>(null);
   const [age, setAge] = useState<AgeId | 'all'>('all');
 
+  /** The window for the live TV: the code from the link on the TV, '' without one, null when it is closed. */
+  const [tv, setTv] = useState<string | null>(null);
+  const closeTv = useCallback(() => setTv(null), []);
+
   /** How far down the list was, so leaving a game comes back to the same tile. */
   const listTop = useRef(0);
 
+  const show = useCallback((game: GameInfo | null) => {
+    setGame(game?.id ?? null);
+    setOpen(game);
+  }, []);
+
   // The address decides which game is open (a link, the back button).
   useEffect(() => {
-    const look = () => setOpen(gameById(window.location.hash.slice(1)) ?? null);
+    const look = () => show(gameById(window.location.hash.slice(1)) ?? null);
     look();
     window.addEventListener('hashchange', look);
     return () => window.removeEventListener('hashchange', look);
-  }, []);
+  }, [show]);
 
   useEffect(() => {
     window.scrollTo({ top: open ? 0 : listTop.current, behavior: 'instant' });
   }, [open]);
 
   useEffect(() => keepSoundAwake(), []);
+
+  // Somebody scanned the square on the TV, or this page was on the TV before a reload.
+  useEffect(() => {
+    const { pathname, search, hash } = window.location;
+    const code = new URLSearchParams(search).get('tv');
+    if (code) window.history.replaceState(null, '', pathname + hash);
+    if (code && !hasPlace(code)) setTv(code);
+    // Meanwhile the coach may have taken this tablet off: then it can take an animal again.
+    else void comeBack().then(() => code && !hasPlace(code) && setTv(code));
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(fetchAllGames, 2500);
@@ -138,33 +120,41 @@ export default function ChristmasHub() {
 
   const start = (game: GameInfo) => {
     listTop.current = window.scrollY;
-    setOpen(game);
+    show(game);
     window.location.hash = game.id;
   };
   const exit = useCallback(() => {
-    setOpen(null);
+    show(null);
     window.location.hash = '';
-  }, []);
+  }, [show]);
 
   if (open) {
     const Screen = SCREENS[open.id];
     return (
-      <GameFrame game={open} onExit={exit}>
-        <Screen />
-      </GameFrame>
+      <>
+        <StayOn />
+        <GameFrame game={open} onExit={exit} tools={<TvChip onOpen={() => setTv('')} />}>
+          <Screen />
+        </GameFrame>
+        <TvNotice />
+        {tv !== null && <TvDialog code={tv} onClose={closeTv} />}
+      </>
     );
   }
 
   const shown = age === 'all' ? GAMES : GAMES.filter((g) => g.ages.includes(age));
   return (
-    <div className="relative flex min-h-screen touch-manipulation flex-col overflow-hidden bg-gradient-to-b from-xmas-night via-xmas-dusk to-[#3A66A8] text-white">
+    // No zoom by accident here either: a small child could not leave it again in the game.
+    <div className="relative flex min-h-screen touch-pan-x touch-pan-y flex-col overflow-hidden bg-gradient-to-b from-xmas-night via-xmas-dusk to-[#3A66A8] text-white">
+      <StayOn />
+      <TvNotice />
       <Snowfall />
       <Garland />
       <main className="relative mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 pb-10 sm:px-6">
         <header className="pb-8 pt-4 text-center sm:pt-6">
           <p className="font-festive text-lg font-medium text-white/85">RoboHolic Academy</p>
           <h1 className="font-festive text-5xl font-bold leading-none sm:text-7xl">Christmas Camp</h1>
-          <p className="mx-auto mt-4 max-w-xl text-lg text-white/90">Ten games for the holidays. How old are you?</p>
+          <p className="mx-auto mt-4 max-w-xl text-lg text-white/90">{GAMES.length} games for the holidays. How old are you?</p>
           <div role="group" aria-label="Your age" className="mt-5 flex flex-wrap justify-center gap-2">
             {[{ id: 'all' as const, label: 'Everything' }, ...AGES].map((a) => {
               const on = a.id === age;
@@ -183,6 +173,7 @@ export default function ChristmasHub() {
               );
             })}
           </div>
+          <TvButton onOpen={() => setTv('')} />
         </header>
         <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {shown.map((g) => (
@@ -198,6 +189,7 @@ export default function ChristmasHub() {
           <ClipboardList size={18} aria-hidden="true" /> For coaches: the plan and the cards to print
         </Link>
       </footer>
+      {tv !== null && <TvDialog code={tv} onClose={closeTv} />}
     </div>
   );
 }

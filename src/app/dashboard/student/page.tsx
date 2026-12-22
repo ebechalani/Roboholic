@@ -128,7 +128,7 @@ function StudentDashboard() {
                 style={{ background: 'linear-gradient(135deg, #15603A, #B91F3C)' }}>🎄</div>
               <div className="flex-1 min-w-0">
                 <div className="font-black text-gray-900 text-lg">Christmas games</div>
-                <div className="text-sm text-gray-500">Code the reindeer, catch the presents, play Jingle Bells: ten games for the holidays.</div>
+                <div className="text-sm text-gray-500">Code the reindeer, catch the presents, play Jingle Bells and many more games for the holidays.</div>
               </div>
               <span className="inline-flex items-center gap-1 text-red-700 text-sm font-bold shrink-0">
                 Play <ArrowRight size={14} />

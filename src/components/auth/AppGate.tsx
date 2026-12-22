@@ -12,7 +12,8 @@ import { TERMS_VERSION } from '@/lib/legal';
 // /enroll is the public 2026–2027 registration form for parents.
 // /christmas is the games page of the Christmas camp: camp children have no
 // accounts. It holds no curriculum; the coach plan (/christmas/coach) stays gated.
-const PUBLIC_PATHS = ['/login', '/register', '/enroll', '/christmas'];
+// /christmas/tv is the live TV of the camp: a TV has no account either.
+const PUBLIC_PATHS = ['/login', '/register', '/enroll', '/christmas', '/christmas/tv'];
 
 function isPublic(pathname: string): boolean {
   // /welcome is the per-parent registration-confirmation page (capability link).
