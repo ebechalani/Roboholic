@@ -483,8 +483,10 @@ async function challenge(db: Firestore, board: Board, body: Body) {
       if (!c || c.n !== body.n || c.result || c.off) return c;
       const ends = Math.min(c.ends, now);
       if (body.act === 'stop' || now < c.starts) {
-        t.update(ref, { off: true, ends, at: now });
-        return { ...c, off: true, ends };
+        // Stopped before GO: then it never started later than it ended.
+        const starts = Math.min(c.starts, ends);
+        t.update(ref, { off: true, starts, ends, at: now });
+        return { ...c, off: true, starts, ends };
       }
       const result = prizes(ranks);
       const winners = result.filter((p) => p.stars > 0);
