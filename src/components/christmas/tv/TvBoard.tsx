@@ -690,16 +690,16 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
       if (!quietly) setProblem('');
       try {
         const answer = await ask<{ challenge: unknown }>('challenge', { code: at.code, lead: at.lead, ...body }, at.lead ? undefined : await firebaseUser?.getIdToken());
-        // This TV knows it before the database tells everybody.
+        // This TV knows it before the database tells everybody, and so do its tablets.
         const now = readChallenge(answer.challenge);
-        if (now) setChallenge(now);
+        if (now) wall?.note(now);
         return true;
       } catch (e) {
         if (!quietly) setProblem(e instanceof TvError ? e.message : 'That did not work. Try again.');
         return false;
       }
     },
-    [at, firebaseUser],
+    [at, firebaseUser, wall],
   );
   // A new challenge: what time is it really? This TV may have been on since the morning.
   const round = challenge?.n ?? 0;

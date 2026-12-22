@@ -1,6 +1,6 @@
 /** The rules of a challenge on the live TV: one game for all groups, and who has won it. */
 import { describe, expect, it } from 'vitest';
-import { LAST_WORD, LEAD_IN, MOST_SCORE, PRIZES, SHOWN_AFTER, VERSUS, medal, phaseEnds, phaseOf, placeName, prizes, rank, readChallenge, readLevel, readRanks, stampOf, versusOf, type Challenge } from '@/lib/christmas/challenge';
+import { LAST_WORD, LEAD_IN, MOST_SCORE, PRIZES, SHOWN_AFTER, VERSUS, medal, phaseEnds, phaseOf, placeName, prizes, rank, readChallenge, readLevel, readRanks, saysMore, stampOf, versusOf, type Challenge } from '@/lib/christmas/challenge';
 import { GAMES } from '@/lib/christmas/games';
 
 const T = 1_766_400_000_000;
@@ -68,6 +68,23 @@ describe('a note from the database', () => {
     expect(stampOf(null)).toBe('');
     expect(stampOf(c)).toBe(stampOf({ ...c }));
     for (const next of [one({ n: T + 1 }), one({ off: true }), one({ result: [] }), one({ ends: c.ends - 1 })]) expect(stampOf(next)).not.toBe(stampOf(c));
+  });
+});
+
+describe('a note that this TV knows already', () => {
+  it('is not taken back by an older picture of the database', () => {
+    const c = one();
+    expect(saysMore(c, null)).toBe(true);
+    expect(saysMore(null, c)).toBe(false);
+    expect(saysMore(null, null)).toBe(false);
+    expect(saysMore(c, { ...c })).toBe(false);
+    expect(saysMore(one({ n: T + 5 }), c)).toBe(true);
+    expect(saysMore(c, one({ n: T + 5 }))).toBe(false);
+    expect(saysMore(one({ result: [] }), c)).toBe(true);
+    expect(saysMore(one({ off: true }), c)).toBe(true);
+    expect(saysMore(c, one({ off: true }))).toBe(false);
+    // A new challenge counts more than the end of the one before.
+    expect(saysMore(one({ result: [] }), one({ n: T + 5 }))).toBe(false);
   });
 });
 

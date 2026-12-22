@@ -16,7 +16,16 @@ export interface VersusGame {
 }
 
 /** The games that can be played as a challenge. Each of them counts points, and more is better. */
-export const VERSUS: readonly VersusGame[] = [{ game: 'catcher', seconds: 60, how: 'Catch presents and stars. Keep away from the coal!' }];
+export const VERSUS: readonly VersusGame[] = [
+  { game: 'race', seconds: 45, how: 'Tap on GO, stand still on STOP. Who is home first?' },
+  { game: 'catcher', seconds: 60, how: 'Catch presents and stars. Keep away from the coal!' },
+  { game: 'quiz', seconds: 120, how: 'One question for everybody. Tap the right answer, and be quick!' },
+  { game: 'memory', seconds: 120, how: 'Find the pairs. Who has them all first?' },
+  { game: 'maze', seconds: 120, how: 'Find the presents, then bring Santa home. Be quick!' },
+  { game: 'patterns', seconds: 90, how: 'Which light comes next? Every right one counts.' },
+  { game: 'tower', seconds: 75, how: 'Stack the presents as high as you can.' },
+  { game: 'cannon', seconds: 90, how: 'Hit the coal with your snowballs. Mind the wind!' },
+];
 
 export const versusOf = (game: unknown): VersusGame | undefined => VERSUS.find((v) => v.game === game);
 
@@ -108,6 +117,9 @@ export function readChallenge(v: unknown): Challenge | null {
 
 /** Changes whenever the note changes: a TV tells its tablets this much, and they look for the rest themselves. */
 export const stampOf = (c: Challenge | null) => (c ? `${c.n} ${c.ends} ${c.result ? 1 : 0} ${c.off ? 1 : 0}` : '');
+
+/** Whether note `a` says more than `b`: a later challenge, or the same one further on. */
+export const saysMore = (a: Challenge | null, b: Challenge | null) => a !== null && (b === null || a.n > b.n || (a.n === b.n && Number(a.off || a.result !== null) > Number(b.off || b.result !== null)));
 
 /** `soon`: the countdown. `go`: everybody plays. `over`: who has won? `gone`: nobody has to see it any more. */
 export type Phase = 'soon' | 'go' | 'over' | 'gone';

@@ -2,7 +2,7 @@
  * The TV's side of the live TV: it listens to the board, calls every tablet,
  * and hands the pictures to the tiles. Several TVs can show the same board.
  */
-import { CHALLENGE_DOC, readChallenge, stampOf, type Challenge } from '@/lib/christmas/challenge';
+import { CHALLENGE_DOC, readChallenge, saysMore, stampOf, type Challenge } from '@/lib/christmas/challenge';
 import { CALL_AGAIN, GROUPS, readSeat, cleanBest, cleanNews, cleanShow, groupById, starsOf, type Best, type GroupId, type News, type Seat, type Show } from '@/lib/christmas/tv';
 import { TvError, ask, watch, type Doc } from './api';
 import { isPicture } from './guard';
@@ -263,6 +263,8 @@ export class Wall {
   /** The points of each group in a challenge, and since when it has them. */
   private readonly scores = new Map<GroupId, { round: number; score: number; at: number }>();
   private challenge: Challenge | null = null;
+  /** The challenge whose stars were told. */
+  private prized = 0;
   private readonly drawnAt = new Map<GroupId, number>();
   private readonly toldAt = new Map<GroupId, number>();
   private readonly stops: (() => void)[];
@@ -350,6 +352,15 @@ export class Wall {
     });
   }
 
+  /** There is something new about the challenge: from the database, or from the server that this TV has just asked. */
+  note(challenge: Challenge | null): void {
+    if (stampOf(challenge) === stampOf(this.challenge)) return;
+    this.challenge = challenge;
+    this.on.challenge(challenge);
+    // A tablet that may only ask the database now and then asks at once.
+    this.callers.forEach((c) => c.hint());
+  }
+
   // ── What the database says ──
 
   private groups(docs: readonly Doc[], complete: boolean): void {
@@ -357,14 +368,12 @@ export class Wall {
     // The note about the challenge lies among the groups. It comes first: stars that were won in it arrive together with it.
     const note = docs.find((d) => d.id === CHALLENGE_DOC);
     const challenge = note ? readChallenge(note.data) : null;
-    const before = this.challenge;
-    if (stampOf(challenge) !== stampOf(before)) {
-      this.challenge = challenge;
-      this.on.challenge(challenge);
-      this.callers.forEach((c) => c.hint());
-    }
-    /** The stars that this group has just won in the challenge. */
-    const won = (id: GroupId) => (challenge?.result && !(before?.n === challenge.n && before.result) ? (challenge.result.find((p) => p.group === id)?.stars ?? 0) : 0);
+    // What this TV started itself it knows already, and an older picture of the database does not take it back.
+    if (!saysMore(this.challenge, challenge)) this.note(challenge);
+    /** The stars that this group has just won in the challenge: they come together with its end. */
+    const result = challenge && challenge.n !== this.prized ? challenge.result : null;
+    const won = (id: GroupId) => result?.find((p) => p.group === id)?.stars ?? 0;
+    if (result) this.prized = challenge!.n;
     for (const doc of docs) {
       const id = groupById(doc.id)?.id;
       if (!id) continue;
