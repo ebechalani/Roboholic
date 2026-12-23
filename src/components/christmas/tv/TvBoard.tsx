@@ -8,17 +8,21 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Gamepad2, Maximize, Minimize, Minus, MonitorPlay, Plus, Power, UserPlus, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, Flag, Gamepad2, Maximize, Minimize, Minus, MonitorPlay, Plus, Power, UserPlus, Volume2, VolumeX } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useAuth } from '@/lib/auth/AuthProvider';
+import { LAST_WORD, medal, placeName, rank, readChallenge, type Challenge, type Level } from '@/lib/christmas/challenge';
 import { GAMES, gameById, type GameInfo } from '@/lib/christmas/games';
 import { BOARD_HOURS, CODE_LENGTH, GROUPS, SLOW_TIPS, digits, groupById, gridFor, isCode, isOpen, type Group, type GroupId, type News } from '@/lib/christmas/tv';
 import { Button, Confetti, GameFrame, Garland, HoldButton, Snowfall } from '../kit';
 import { SCREENS } from '../screens';
 import { keepSoundAwake, sfx, speak, useMuted, useSoundAllowed } from '../sound';
-import { TvError, ask } from './api';
+import { TvError, ask, askSkew } from './api';
+import { Fit, TV_SIZE } from './fit';
 import { Mirror, fit, type Picture } from './mirror';
+import { ChallengePanel, ChallengeStage, ChallengeStrip, ChallengeTitle } from './TvChallenge';
 import { useAwake } from './useAwake';
+import { usePhase } from './versus';
 import { Wall, type At, type View } from './wall';
 
 /** What a TV remembers, so it comes back to its board after a reload. */
@@ -53,34 +57,10 @@ const RING = 'focus:outline-none focus-visible:ring-4 focus-visible:ring-white';
 const PHONE = 640;
 /** Back to the board after it. */
 const SIGN_IN = '/login?next=/christmas/tv';
-/** Everything on the board is measured in the size of the TV, so it looks the same on a small and on a huge one. */
-const TV_SIZE = { fontSize: 'max(9px, calc(0.55vw + 0.65vh))' };
 /** Nobody has to be reminded to come after this time. */
 const JOIN_TIME = 10 * 60_000;
 
 const starText = (n: number) => `${n} ${n === 1 ? 'star' : 'stars'}`;
-
-/** Letters as large as the box allows: `wide` by `high` of them fit into it. */
-function Fit({ wide, high, className = '', children }: { wide: number; high: number; className?: string; children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const size = () => {
-      el.style.fontSize = `${Math.min(el.clientWidth / wide, el.clientHeight / high)}px`;
-    };
-    size();
-    if (typeof ResizeObserver === 'undefined') return;
-    const eye = new ResizeObserver(size);
-    eye.observe(el);
-    return () => eye.disconnect();
-  }, [wide, high]);
-  return (
-    <div ref={box} className={`flex min-h-0 min-w-0 flex-col items-center justify-center overflow-hidden text-center ${className}`}>
-      {children}
-    </div>
-  );
-}
 
 // ── Before there is a board ──────────────────────────────────────
 
@@ -290,7 +270,7 @@ function Screen({ wall, group, cover, children }: { wall: Wall; group: Group; co
 /** The size of the letters over and under the picture, for so many tiles. */
 const lettersFor = (tiles: number) => (tiles <= 2 ? [2.7, 2.1] : tiles <= 4 ? [2.3, 1.9] : tiles <= 6 ? [2, 1.6] : [1.8, 1.4]);
 
-function Tile({ wall, view, winner, cheer, tiles, now, onPick }: { wall: Wall; view: View; winner: boolean; cheer: boolean; tiles: number; now: number; onPick(): void }) {
+function Tile({ wall, view, winner, cheer, tiles, now, place = 0, onPick }: { wall: Wall; view: View; winner: boolean; cheer: boolean; tiles: number; now: number; /** In a challenge: 1 for the group in front; 0 without points. */ place?: number; onPick(): void }) {
   const group = groupById(view.id)!;
   const game = view.game ? gameById(view.game) : undefined;
   const away = view.seat === '';
@@ -305,7 +285,7 @@ function Tile({ wall, view, winner, cheer, tiles, now, onPick }: { wall: Wall; v
     <div
       role="button"
       tabIndex={0}
-      aria-label={`${group.name}, ${starText(view.stars)}. ${!rests && game && view.line ? `${game.title}: ${line}` : line}. ${tiles === 1 ? 'All groups' : 'Make it big'}`}
+      aria-label={`${group.name}, ${starText(view.stars)}. ${place ? `${placeName(place)} in the challenge. ` : ''}${!rests && game && view.line ? `${game.title}: ${line}` : line}. ${tiles === 1 ? 'All groups' : 'Make it big'}`}
       onClick={onPick}
       onKeyDown={(e) => {
         if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -319,7 +299,13 @@ function Tile({ wall, view, winner, cheer, tiles, now, onPick }: { wall: Wall; v
         <span aria-hidden="true">{group.emoji}</span>
         <span className="min-w-0 flex-1 truncate text-[0.85em]">{group.name}</span>
         {/* Not a crown: that would say who is first. */}
-        {winner && <span aria-hidden="true">🎉</span>}
+        {winner && !place && <span aria-hidden="true">🎉</span>}
+        {/* In a challenge everybody wants to know just that. */}
+        {place > 0 && (
+          <span aria-hidden="true" className="whitespace-nowrap rounded-[0.3em] bg-black/25 px-[0.3em] text-[0.85em] tabular-nums">
+            {medal(place) || placeName(place)} {view.score}
+          </span>
+        )}
         <span className="whitespace-nowrap tabular-nums">
           <span aria-hidden="true">⭐</span> {view.stars}
         </span>
@@ -498,6 +484,8 @@ type Banner = Item | { key: string; text: string; group: null };
 
 /** At so many stars together the whole room has a party: that way nobody has to lose for it. */
 const PARTIES = [10, 25, 50, 75, 100, 150, 200, 300, 400, 500, 750, 1000];
+/** So long a TV listens to its groups before it says who has won a challenge: their lines take a few seconds. */
+const LISTEN_FIRST = 8000;
 /** So many wait for their turn, each of them for four seconds. */
 const MOST_BANNERS = 12;
 
@@ -514,7 +502,13 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
   const [views, setViews] = useState<View[] | null>(null);
   const [wall, setWall] = useState<Wall | null>(null);
   const [big, setBig] = useState<GroupId | null>(null);
-  const [panel, setPanel] = useState<'add' | 'games' | 'close' | 'show' | null>(null);
+  const [panel, setPanel] = useState<'add' | 'games' | 'versus' | 'close' | 'show' | null>(null);
+  /** The game that all groups play against each other, as the server says it. */
+  const [challenge, setChallenge] = useState<Challenge | null>(null);
+  const [skew, setSkew] = useState(at.skew);
+  const [level, setLevel] = useState<Level>(1);
+  /** The challenge whose end this TV has seen and closed. */
+  const [closed, setClosed] = useState(0);
   const [items, setItems] = useState<Item[]>([]);
   /** Big news wait here for their moment in the middle of the TV. */
   const [banners, setBanners] = useState<Banner[]>([]);
@@ -544,6 +538,7 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
     if (!ready) return;
     const w = new Wall(at, !phone, {
       change: setViews,
+      challenge: setChallenge,
       news: (id, news) => {
         const item: Item = { ...news, key: `${id}-${news.n}`, group: groupById(id)! };
         setItems((all) => {
@@ -570,7 +565,10 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
   }, [problem]);
 
   // One banner after the other, each with its confetti and its fanfare.
-  const quietly = playing !== null || panel === 'show' || phone;
+  const phase = usePhase(challenge, skew);
+  /** The countdown or the winners fill the screen. */
+  const staged = challenge !== null && !challenge.off && (phase === 'soon' || (phase === 'over' && closed !== challenge.n));
+  const quietly = playing !== null || panel === 'show' || phone || staged;
   const banner = banners[0];
   useEffect(() => {
     if (!banner) return;
@@ -661,11 +659,13 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
   useEffect(() => {
     if (views === null) return;
     const before = partied.current;
+    // The stars of a challenge come while its winners fill the screen: the party waits for them.
+    if (before !== null && quietly) return;
     partied.current = Math.max(before ?? 0, reached);
     if (before === null || reached <= before) return;
     const text = `Together you have ${PARTIES[reached - 1]} stars!`;
     setBanners((all) => [...all, { key: text, text, group: null }].slice(0, MOST_BANNERS) as Banner[]);
-  }, [views, reached]);
+  }, [views, reached, quietly]);
 
   // Pictures that nobody sees well can come more slowly.
   useEffect(() => {
@@ -686,6 +686,96 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
     },
     [at, firebaseUser],
   );
+  // ── The challenge ──
+
+  /** `quietly`: nobody pressed anything, so nobody has to read why it did not work. */
+  const versus = useCallback(
+    async (body: object, quietly = false) => {
+      if (!quietly) setProblem('');
+      try {
+        const answer = await ask<{ challenge: unknown }>('challenge', { code: at.code, lead: at.lead, ...body }, at.lead ? undefined : await firebaseUser?.getIdToken());
+        // This TV knows it before the database tells everybody, and so do its tablets.
+        const now = readChallenge(answer.challenge);
+        if (now) wall?.note(now);
+        return true;
+      } catch (e) {
+        if (!quietly) setProblem(e instanceof TvError ? e.message : 'That did not work. Try again.');
+        return false;
+      }
+    },
+    [at, firebaseUser, wall],
+  );
+  // A new challenge: what time is it really? This TV may have been on since the morning.
+  const round = challenge?.n ?? 0;
+  useEffect(() => {
+    if (!round) return;
+    let over = false;
+    askSkew().then(
+      (s) => over || setSkew(s),
+      () => undefined,
+    );
+    return () => {
+      over = true;
+    };
+  }, [round]);
+
+  /** Who is in front. Points from an older challenge do not count. */
+  const ranks = useMemo(() => (challenge && phase !== 'gone' ? rank(shown.filter((v) => v.round === challenge.n).map((v) => ({ group: v.id, score: v.score, at: v.scoredAt }))) : []), [challenge, phase, shown]);
+  const places = useMemo(() => new Map(ranks.map((r, i) => [r.group, i + 1])), [ranks]);
+  const latest = useRef(ranks);
+  latest.current = ranks;
+  const tablets = shown.filter((v) => v.seat !== '' && !v.left);
+  /** Every group with a tablet is through: nobody has to wait for the clock. */
+  const allThrough = challenge !== null && phase === 'go' && tablets.length > 0 && tablets.every((v) => v.round === challenge.n && v.finished);
+  // The TV of the coach says who has won: after the time and a moment for the last points, or when
+  // everybody is through. With two such TVs the first word counts. (A phone sees too little for it.)
+  const judge = mayLead && !phone && views !== null && challenge !== null && !challenge.result && !challenge.off && (phase === 'over' || allThrough);
+  // A TV that has only just come, or whose laptop slept, knows old points or none: it listens before it says who has won.
+  const awake = useRef(Date.now());
+  useEffect(() => {
+    let beat = Date.now();
+    const timer = window.setInterval(() => {
+      const t = Date.now();
+      // (A window that nobody sees ticks slowly too, and still hears every point.)
+      if (t - beat > 5000 && document.visibilityState === 'visible') awake.current = t;
+      beat = t;
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    if (!judge || !challenge) return;
+    let timer = 0;
+    let over = false;
+    const now = Date.now() + skew;
+    const due = Date.now() + (allThrough ? Math.max(1500, challenge.starts + 5000 - now) : Math.max(0, challenge.ends + LAST_WORD - now));
+    let first = true;
+    const say = async () => {
+      // Much later than planned: this TV slept.
+      if (first && Date.now() - due > 5000) awake.current = Date.now();
+      first = false;
+      const wait = awake.current + LISTEN_FIRST - Date.now();
+      if (wait > 0) {
+        timer = window.setTimeout(() => void say(), wait);
+        return;
+      }
+      const ok = await versus({ act: 'end', n: challenge.n, ranks: latest.current.map(({ group, score }) => ({ group, score })) }, true);
+      // Again until it is said: the Wi-Fi of the TV may be away for longer than a moment.
+      if (!ok && !over) timer = window.setTimeout(() => void say(), 3000);
+    };
+    timer = window.setTimeout(() => void say(), due - Date.now());
+    return () => {
+      over = true;
+      window.clearTimeout(timer);
+    };
+  }, [judge, allThrough, challenge, skew, versus]);
+  const live = challenge !== null && !challenge.off && (phase === 'soon' || phase === 'go');
+  const startChallenge = (game: string, hard: Level = level) => {
+    setPanel(null);
+    setBig(null);
+    setLevel(hard);
+    void versus({ act: 'start', game, level: hard });
+  };
+
   const finish = async () => {
     if (!(await lead('close'))) return;
     wall?.stop(true);
@@ -719,15 +809,24 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
             <span className={`block font-festive font-bold leading-none tracking-[0.08em] text-xmas-gold ${phone ? 'text-2xl' : 'text-[2.7em]'}`}>{at.code}</span>
           </button>
           <h1 className="min-w-0 flex-1 truncate text-center font-festive text-[2.3em] font-bold">
-            <span className={shape === 'wide' ? '' : 'sr-only'}>
-              <span aria-hidden="true">🎄 </span>Christmas Camp Live
-            </span>
+            {challenge && live && phase === 'go' && !phone ? (
+              <ChallengeTitle challenge={challenge} skew={skew} quiet={playing !== null || panel === 'show'} />
+            ) : (
+              <span className={shape === 'wide' ? '' : 'sr-only'}>
+                <span aria-hidden="true">🎄 </span>Christmas Camp Live
+              </span>
+            )}
           </h1>
           {shown.length > 1 && !phone && (
             <p className="whitespace-nowrap font-festive text-[1.9em] font-bold">
               <span className="text-[0.7em] font-semibold text-white/85">Together</span> <span aria-hidden="true">⭐</span> {stars}
               {reached < PARTIES.length && <span className="text-[0.7em] font-semibold text-white/85"> of {PARTIES[reached]}</span>}
             </p>
+          )}
+          {mayLead && !phone && (
+            <button type="button" onClick={() => setPanel('versus')} aria-label="A challenge for all teams" title="A challenge for all teams" className={`${tool} ${live ? 'bg-xmas-gold text-xmas-ink hover:bg-xmas-gold' : ''}`}>
+              <Flag style={icon} aria-hidden="true" />
+            </button>
           )}
           {!phone && (
             <button type="button" onClick={() => setPanel('games')} aria-label="Games for this TV" title="Games for this TV" className={tool}>
@@ -765,7 +864,7 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
         ) : one && wall ? (
           <div className={`flex min-h-0 flex-1 gap-[0.8em] ${tall ? 'flex-col' : ''}`}>
             <div className="grid min-h-0 min-w-0 flex-1">
-              <Tile wall={wall} view={one} winner={winner === one.id} cheer={false} tiles={1} now={now} onPick={() => setBig(null)} />
+              <Tile wall={wall} view={one} winner={winner === one.id} cheer={false} tiles={1} now={now} place={places.get(one.id)} onPick={() => setBig(null)} />
             </div>
             <div className={`flex flex-col gap-[0.5em] overflow-y-auto ${tall ? 'max-h-[45%]' : 'w-[17em]'}`}>
               <Button look="plain" onClick={() => setBig(null)}>
@@ -833,7 +932,9 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
         ) : (
           <div className="grid min-h-0 flex-1 gap-[0.7em]" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}>
             {wall &&
-              shown.map((v) => <Tile key={v.id} wall={wall} view={v} winner={winner === v.id} cheer={v.id === (banner?.group?.id ?? guest)} tiles={Math.max(2, tiles)} now={now} onPick={() => setBig(v.id)} />)}
+              shown.map((v) => (
+                <Tile key={v.id} wall={wall} view={v} winner={winner === v.id} cheer={v.id === (banner?.group?.id ?? guest)} tiles={Math.max(2, tiles)} now={now} place={places.get(v.id)} onPick={() => setBig(v.id)} />
+              ))}
             {withJoin && <JoinTile code={at.code} onDone={() => setJoining(false)} />}
           </div>
         )}
@@ -841,7 +942,9 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
         {!phone && (
           <footer className="mt-[0.35em] flex h-[1.7em] items-center gap-[1.2em] overflow-hidden whitespace-nowrap text-[1.9em]">
             {!allowed && !muted && <span className="rounded-[0.4em] bg-xmas-gold px-[0.5em] font-semibold text-xmas-ink">🔔 Click once for the sound</span>}
-            {items.length === 0 ? (
+            {challenge && phase !== 'gone' && !challenge.off ? (
+              <ChallengeStrip ranks={ranks} />
+            ) : items.length === 0 ? (
               <span className="text-white/85">Finish a game and win stars! A harder level brings more.</span>
             ) : (
               items.map((i) => (
@@ -906,6 +1009,20 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
                 </Button>
               </>
             )}
+            {panel === 'versus' && (
+              <ChallengePanel
+                running={live ? challenge : null}
+                tablets={tablets.length}
+                level={level}
+                onLevel={setLevel}
+                onStart={startChallenge}
+                onStop={() => {
+                  setPanel(null);
+                  if (challenge) void versus({ act: 'stop', n: challenge.n });
+                }}
+                onClose={() => setPanel(null)}
+              />
+            )}
             {panel === 'games' && (
               <>
                 <p className="font-festive text-3xl font-bold">A game for everybody, on this TV</p>
@@ -969,6 +1086,10 @@ function Board({ at, onEnd }: { at: Saved; onEnd(): void }) {
             <Playing />
           </GameFrame>
         </div>
+      )}
+
+      {challenge && !phone && panel !== 'show' && playing === null && closed !== challenge.n && (
+        <ChallengeStage challenge={challenge} phase={phase} skew={skew} mayLead={mayLead} onClose={() => setClosed(challenge.n)} onAgain={() => startChallenge(challenge.game, challenge.level)} />
       )}
 
       {problem && (

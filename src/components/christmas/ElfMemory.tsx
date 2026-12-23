@@ -2,11 +2,13 @@
 
 /** Elf Memory (ages 4–9): turn two cards; a pair stays with the team that found it. */
 import { useEffect, useRef, useState } from 'react';
-import { makeMemoryDeck, type MemoryCard } from '@/lib/christmas/pictures';
+import { makeMemoryDeck, makeVersusDeck, memoryPoints, type MemoryCard } from '@/lib/christmas/pictures';
+import { seededRng } from '@/lib/christmas/rng';
 import { Button, Choice, Confetti } from './kit';
 import { sfx } from './sound';
 import { ScoreBoard, TEAMS, winnerText } from './teams';
 import { useAward, useStatus } from './tv/onair';
+import { useScore, useVersus } from './tv/versus';
 
 const SIZES = [
   { value: 6, label: '6 pairs', note: 'Easy' },
@@ -15,9 +17,12 @@ const SIZES = [
 ] as const;
 
 export default function ElfMemory() {
+  /** All groups of the TV play against each other: the same deck for everybody, and this tablet is one team. */
+  const versus = useVersus('memory');
   const [pairs, setPairs] = useState<number>(6);
-  const [teams, setTeams] = useState(2);
-  const [deck, setDeck] = useState<MemoryCard[] | null>(null);
+  const [teams, setTeams] = useState(versus ? 1 : 2);
+  // In a challenge the cards lie there from the beginning: no button starts it, GO does.
+  const [deck, setDeck] = useState<MemoryCard[] | null>(() => (versus ? makeVersusDeck(versus.level, seededRng(versus.seed)) : null));
   const [open, setOpen] = useState<string[]>([]);
   /** Which team has each found picture. */
   const [found, setFound] = useState<Record<string, number>>({});
@@ -25,10 +30,14 @@ export default function ElfMemory() {
   const [tries, setTries] = useState(0);
   const [parties, setParties] = useState(0);
   const timer = useRef<number | null>(null);
+  /** In a challenge: the points of this team, and whether it has found everything before the time is up. */
+  const [result, setResult] = useState({ points: 0, through: false });
   const all = deck ? deck.length / 2 : 0;
   const got = Object.keys(found).length;
   useStatus(deck ? `${got} of ${all} pairs` : '', got, all);
   useAward('memory', deck !== null && got === all, SIZES.findIndex((s) => s.value === all) + 1, `found all ${all} pairs`);
+  useScore(versus, result.points, result.through);
+  const stage = versus?.phase;
 
   useEffect(
     () => () => {
@@ -36,6 +45,11 @@ export default function ElfMemory() {
     },
     [],
   );
+
+  // GO in a challenge sounds like Start.
+  useEffect(() => {
+    if (stage === 'go') sfx.bell();
+  }, [stage]);
 
   const start = () => {
     if (timer.current !== null) window.clearTimeout(timer.current);
@@ -64,6 +78,8 @@ export default function ElfMemory() {
   const finished = Object.keys(found).length === deck.length / 2;
 
   const turnCard = (card: MemoryCard) => {
+    // In a challenge the cards turn from GO until the time is up, and the clock decides, not the cover over the game.
+    if (versus && (stage !== 'go' || Date.now() >= versus.ends)) return;
     if (open.length === 2 || open.includes(card.key) || card.picture.id in found) return;
     sfx.tap();
     const next = [...open, card.key];
@@ -72,6 +88,8 @@ export default function ElfMemory() {
     setTries((n) => n + 1);
     const first = deck.find((c) => c.key === next[0])!;
     if (first.picture.id === card.picture.id) {
+      // In a challenge the pair counts now: the time may be up before the cards have turned.
+      if (versus) setResult({ points: memoryPoints(got + 1, all, versus.ends - Date.now()), through: got + 1 === all });
       timer.current = window.setTimeout(() => {
         const now = { ...found, [card.picture.id]: turn };
         setFound(now);
@@ -97,7 +115,7 @@ export default function ElfMemory() {
         <ScoreBoard scores={scores} turn={finished ? null : turn} />
       ) : (
         <p className="font-festive text-lg font-semibold" aria-live="polite">
-          {Object.keys(found).length} of {deck.length / 2} pairs, {tries} {tries === 1 ? 'try' : 'tries'}
+          {Object.keys(found).length} of {deck.length / 2} pairs, {versus ? `${result.points} points` : `${tries} ${tries === 1 ? 'try' : 'tries'}`}
         </p>
       )}
       {/* As wide as the window is high, so the last row is not below the edge. On a low phone the cards stay large enough for a finger. */}
@@ -139,7 +157,10 @@ export default function ElfMemory() {
           );
         })}
       </div>
-      {finished ? (
+      {versus ? (
+        // No other game and no way out in a challenge: who has all pairs waits for the end.
+        finished && <p className="text-center font-festive text-3xl font-bold">All found! Wait for the others.</p>
+      ) : finished ? (
         <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-3 text-center">
           <p className="font-festive text-3xl font-bold">{teams > 1 ? winnerText(scores) : `All found, in ${tries} tries!`}</p>
           <div className="flex flex-wrap justify-center gap-2">

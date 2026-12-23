@@ -2,11 +2,12 @@
 
 /** Present Tower (all ages): drop each present on the one below. What hangs over falls off. */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { TOWER_LEVELS, TOWER_W, drop, newTower, slideX, towerHeight, type TowerLevel, type TowerState } from '@/lib/christmas/tower';
+import { TOWER_LEVELS, TOWER_W, VERSUS_TOWER, drop, newTower, slideX, towerHeight, towerPoints, type TowerLevel, type TowerState } from '@/lib/christmas/tower';
 import { Button, COLOURS, Choice, Confetti, anyFinger, useRest } from './kit';
 import { sfx } from './sound';
 import { GOALS, steps } from '@/lib/christmas/tv';
 import { useAward, useStatus } from './tv/onair';
+import { useScore, useVersus } from './tv/versus';
 
 const H = 40; // height of a present
 const VIEW = 520;
@@ -25,10 +26,16 @@ function Gift({ n, w }: { n: number; w: number }) {
 
 type Phase = 'ready' | 'playing' | 'over';
 
+/** In a challenge the next tower comes by itself, so long after a fall: time to see what happened, and a miss costs a little. */
+const AGAIN = 1500;
+
 export default function PresentTower() {
-  const [level, setLevel] = useState<TowerLevel>('calm');
+  /** All teams of the TV play against each other: the highest tower before the time is up wins. Nothing here is luck, so every team has the same game. */
+  const versus = useVersus('tower');
+  const stage = versus?.phase;
+  const [level, setLevel] = useState<TowerLevel>(versus ? VERSUS_TOWER[versus.level] : 'calm');
   const [phase, setPhase] = useState<Phase>('ready');
-  const [tower, setTower] = useState<TowerState>(() => newTower('calm'));
+  const [tower, setTower] = useState<TowerState>(() => newTower(level));
   const [best, setBest] = useState(0);
   const [parties, setParties] = useState(0);
   // A second tap on the present that fell must not start the next game.
@@ -43,6 +50,15 @@ export default function PresentTower() {
     setPhase('playing');
     sfx.bell();
   }, [level]);
+
+  // In a challenge no button starts a tower: GO does, and after a fall the next one comes by itself.
+  useEffect(() => {
+    // The time is up: the tower stays as it stands, and counts.
+    if (stage === 'over' && phase === 'playing') setPhase('over');
+    if (stage !== 'go' || phase === 'playing') return;
+    const timer = window.setTimeout(start, phase === 'ready' ? 0 : AGAIN);
+    return () => window.clearTimeout(timer);
+  }, [stage, phase, start]);
 
   // The present slides: moved directly, without drawing the whole page again.
   useEffect(() => {
@@ -64,7 +80,7 @@ export default function PresentTower() {
   }, [phase, tower, level]);
 
   const letGo = useCallback(() => {
-    if (phase !== 'playing' || performance.now() < from.current) return;
+    if (phase !== 'playing' || stage === 'over' || performance.now() < from.current) return;
     const next = drop(level, tower, x.current);
     setTower(next);
     if (next.over) {
@@ -77,21 +93,23 @@ export default function PresentTower() {
       sfx.oops();
     } else if (next.streak > 0) sfx.star();
     else sfx.tap();
-  }, [phase, tower, level, best]);
+  }, [phase, stage, tower, level, best]);
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (e.key !== ' ' || e.repeat || e.target instanceof HTMLButtonElement) return;
       e.preventDefault();
       if (phase === 'playing') letGo();
-      else if (phase === 'ready' || calm) start();
+      else if (!stage && (phase === 'ready' || calm)) start();
     };
     window.addEventListener('keydown', down);
     return () => window.removeEventListener('keydown', down);
-  }, [phase, calm, letGo, start]);
+  }, [phase, stage, calm, letGo, start]);
 
   const height = towerHeight(tower);
   const top = tower.boxes[tower.boxes.length - 1];
+  const points = towerPoints(best, tower);
+  useScore(versus, points);
   useStatus(phase === 'ready' ? '' : `${height} ${height === 1 ? 'present' : 'presents'}${best > height ? `, best ${best}` : ''}`);
   useAward('tower', phase === 'over' && height > 0, steps(height, level === 'calm' ? GOALS.towerCalm : GOALS.towerQuick), `stacked ${height} ${height === 1 ? 'present' : 'presents'}`);
   // The camera climbs with the tower.
@@ -105,7 +123,7 @@ export default function PresentTower() {
           Presents <span className="tabular-nums text-xmas-gold">{height}</span>
         </span>
         <span>
-          Best <span className="tabular-nums text-xmas-gold">{best}</span>
+          {versus ? 'Points' : 'Best'} <span className="tabular-nums text-xmas-gold">{versus ? points : best}</span>
         </span>
       </div>
       {/* A phone held sideways is very low: there the tower gets all the room. */}
@@ -154,26 +172,32 @@ export default function PresentTower() {
             ) : (
               <p className="text-lg text-white [@media(max-height:30rem)]:hidden">Tap to drop the present. Three perfect drops in a row make your tower wider again.</p>
             )}
-            <Button size="big" className="[@media(max-height:30rem)]:px-3 [@media(max-height:30rem)]:text-base" {...anyFinger(start)}>
-              {phase === 'over' ? 'Next player' : 'Start'}
-            </Button>
+            {!versus ? (
+              <Button size="big" className="[@media(max-height:30rem)]:px-3 [@media(max-height:30rem)]:text-base" {...anyFinger(start)}>
+                {phase === 'over' ? 'Next player' : 'Start'}
+              </Button>
+            ) : (
+              phase === 'over' && stage === 'go' && <p className="text-xl text-white [@media(max-height:30rem)]:text-base">Only your highest tower counts. The next one is coming!</p>
+            )}
           </div>
         )}
       </div>
-      <div className={phase === 'playing' ? '[@media(max-height:30rem)]:hidden' : ''}>
-        <Choice
-          label="How fast"
-          value={level}
-          disabled={phase === 'playing'}
-          options={(Object.keys(TOWER_LEVELS) as TowerLevel[]).map((l) => ({ value: l, label: TOWER_LEVELS[l].label, note: TOWER_LEVELS[l].ages }))}
-          onChange={(l) => {
-            setLevel(l);
-            setTower(newTower(l));
-            setBest(0);
-            setPhase('ready');
-          }}
-        />
-      </div>
+      {!versus && (
+        <div className={phase === 'playing' ? '[@media(max-height:30rem)]:hidden' : ''}>
+          <Choice
+            label="How fast"
+            value={level}
+            disabled={phase === 'playing'}
+            options={(Object.keys(TOWER_LEVELS) as TowerLevel[]).map((l) => ({ value: l, label: TOWER_LEVELS[l].label, note: TOWER_LEVELS[l].ages }))}
+            onChange={(l) => {
+              setLevel(l);
+              setTower(newTower(l));
+              setBest(0);
+              setPhase('ready');
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 }

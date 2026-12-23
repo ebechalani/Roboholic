@@ -4,6 +4,7 @@
  *
  * The right answer is always written first here; the game shuffles them.
  */
+import type { Level } from './challenge';
 import { shuffled, type Rng } from './rng';
 
 export type QuizLevel = 'little' | 'junior' | 'explorer' | 'engineer';
@@ -119,4 +120,85 @@ export function drawQuiz(level: QuizLevel, rng: Rng, length = QUIZ_LENGTH): Aske
       const answers = shuffled(rng, question.answers);
       return { question, answers, right: answers.indexOf(question.answers[0]) };
     });
+}
+
+// ── In a challenge ───────────────────────────────────────────────
+// Every tablet is one team, and all of them see the same question at the same
+// moment. Nothing is sent for that: the questions come from the seed of the
+// challenge, and the clock says which one is on.
+
+/** Seconds to answer a question, and seconds in which the right answer is on the screen after that. */
+export const VERSUS_ANSWER = 16;
+export const VERSUS_SHOWN = 4;
+const VERSUS_WINDOW = (VERSUS_ANSWER + VERSUS_SHOWN) * 1000;
+
+/** How many whole questions fit into a round of so many seconds. */
+export const versusLength = (seconds: number) => Math.max(1, Math.floor((seconds * 1000) / VERSUS_WINDOW));
+
+/** Whose questions the three levels of a challenge ask. "Ages 10 and up" are two of our levels. */
+const VERSUS_BANKS: readonly (readonly QuizLevel[])[] = [['little'], ['junior'], ['explorer', 'engineer']];
+
+/**
+ * The questions of a challenge: the same ones in the same order for every team
+ * with the same seed. For the big ones the second half comes from the
+ * engineers, so the quiz gets harder. A level has 16 questions: a very long
+ * round gets no more than there are.
+ */
+export function drawVersusQuiz(level: Level, rng: Rng, length: number): AskedQuestion[] {
+  const banks = VERSUS_BANKS[level];
+  let asked: AskedQuestion[] = [];
+  banks.forEach((bank, i) => {
+    // The same number from every level; the easier one gets the odd question.
+    const share = Math.ceil((length - asked.length) / (banks.length - i));
+    asked = asked.concat(drawQuiz(bank, rng, share));
+  });
+  return asked;
+}
+
+/** Where the quiz of a challenge stands. */
+export interface VersusNow {
+  /** The question on the screen, counted from 0. With the number of questions: all of them are over. */
+  k: number;
+  /** The time to answer is up, and the right answer is on the screen. */
+  shown: boolean;
+  /** Milliseconds that are left to answer. */
+  left: number;
+}
+
+/** `ms`: milliseconds since GO. `length`: how many questions there are. */
+export function versusNow(ms: number, length: number): VersusNow {
+  const at = Math.max(0, ms);
+  const k = Math.floor(at / VERSUS_WINDOW);
+  if (k >= length) return { k: length, shown: true, left: 0 };
+  const left = Math.max(0, k * VERSUS_WINDOW + VERSUS_ANSWER * 1000 - at);
+  return { k, shown: left === 0, left };
+}
+
+/** What a team answered: which of the answers, and how many milliseconds were left then. */
+export interface VersusPick {
+  choice: number;
+  left: number;
+}
+
+/** The points for one answer: 100 for the right one and up to 50 more for a quick one. A wrong one brings nothing, so guessing does not pay. */
+export function versusPoints(right: boolean, left: number): number {
+  if (!right) return 0;
+  return 100 + Math.round(50 * Math.min(1, Math.max(0, left / (VERSUS_ANSWER * 1000))));
+}
+
+/**
+ * The points of a team, and how many answers were right. A question counts
+ * only when its answer is on the screen: points that come at once would tell
+ * the whole room on the TV which answer is the right one.
+ */
+export function versusScore(quiz: readonly AskedQuestion[], picks: readonly (VersusPick | undefined)[], now: VersusNow): { points: number; right: number } {
+  let points = 0;
+  let right = 0;
+  quiz.forEach((asked, k) => {
+    const pick = picks[k];
+    if (!pick || pick.choice !== asked.right || k > now.k || (k === now.k && !now.shown)) return;
+    points += versusPoints(true, pick.left);
+    right++;
+  });
+  return { points, right };
 }

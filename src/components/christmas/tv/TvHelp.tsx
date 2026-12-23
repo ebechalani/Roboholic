@@ -1,5 +1,6 @@
 import { Tv } from 'lucide-react';
-import { GAMES } from '@/lib/christmas/games';
+import { VERSUS } from '@/lib/christmas/challenge';
+import { GAMES, gameById } from '@/lib/christmas/games';
 import { SLOW_TIPS, STAR_RULES } from '@/lib/christmas/tv';
 
 const CARD = 'rounded-2xl border border-gray-100 bg-white p-5 shadow-sm';
@@ -23,6 +24,10 @@ export function LiveTv() {
           </li>
           <li>
             Give stars by hand for robots, paper games and good teamwork: tap a group on the TV where you pressed Start, or do it <strong>from your phone</strong>. Sign in there, open the same page and type the number. A group without a tablet gets its place with the button at the top right.
+          </li>
+          <li>
+            <strong>All teams against each other:</strong> press the flag at the top right of the TV where you pressed Start, choose how hard it is and a game. Every tablet on that TV opens the game at the same moment, the TV
+            shows who is in front, and the best three teams win 3, 2 and 1 stars. It works with {VERSUS.map((v) => gameById(v.game)!.title).join(', ')}.
           </li>
           <li>
             Wheel, bingo or quiz on the same TV? The controller at the top right opens them, and the groups stay.

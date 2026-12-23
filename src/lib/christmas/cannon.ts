@@ -2,6 +2,7 @@
  * The rules of "Snowball Cannon": a ball flies with gravity and wind, and
  * knocks the coal off its place. The page draws whatever this says.
  */
+import { randomInt, type Rng } from './rng';
 
 export const CANNON_FIELD = { w: 960, h: 540, ground: 480 } as const;
 /** Where the ball leaves, and how big it is. */
@@ -118,3 +119,38 @@ export function shoot(level: CannonLevel, angle: number, power: number, gone: re
   }
   return { path, hit: null };
 }
+
+// ── A challenge: all teams at the same moment ────────────────────
+
+/** A level of a challenge: a level of the game (`n` is its place in the list) with a wind of its own. */
+export interface VersusLevel extends CannonLevel {
+  n: number;
+}
+
+/** Where a challenge starts: at an easy level, a middle one or a hard one, as the coach chose (0, 1 or 2). */
+export const VERSUS_FIRST: readonly number[] = [0, 2, 4];
+/** The weakest and the strongest wind of every level in a challenge: a breeze in the first ones, more in the later ones. */
+const VERSUS_WINDS: readonly (readonly [number, number])[] = [[20, 40], [20, 40], [30, 60], [30, 60], [50, 90], [30, 70]];
+/** Seconds that a miss costs in a challenge, where the snowballs are free: firing blindly must not be the quickest way. */
+export const MISS_REST = 0.5;
+
+/**
+ * The levels of a challenge in the order they come: from the first one to the
+ * last one of the game, then round again until the time is up. The wind is
+ * new every time, so nobody knows the aim by heart, and the same `rng` gives
+ * every team the same. The walls stand so that every wind leaves a way.
+ */
+export function versusLevels(skill: number, rng: Rng, count = 60): VersusLevel[] {
+  const first = VERSUS_FIRST[skill] ?? VERSUS_FIRST[1];
+  return Array.from({ length: count }, (_, step) => {
+    const n = first + (step % (CANNON_LEVELS.length - first));
+    const level = CANNON_LEVELS[n];
+    const [least, most] = VERSUS_WINDS[n];
+    // A level with a wind of its own keeps the side: its hint speaks of it.
+    const side = level.wind !== 0 ? Math.sign(level.wind) : rng() < 0.5 ? -1 : 1;
+    return { ...level, n, wind: side * (least + 5 * randomInt(rng, (most - least) / 5 + 1)) };
+  });
+}
+
+/** The points of a team in a challenge: 100 for every piece of coal, and 50 more for every level without any left. */
+export const versusPoints = (coal: number, levels: number) => Math.min(99_999, 100 * coal + 50 * levels);

@@ -28,6 +28,7 @@ import {
   type GroupId,
   type Seat,
 } from '@/lib/christmas/tv';
+import { CHALLENGE_DOC, LEAD_IN, prizes, readChallenge, readLevel, readRanks, versusOf, type Challenge } from '@/lib/christmas/challenge';
 import type { GameId } from '@/lib/christmas/games';
 
 // ════════════════════════════════════════════════════════════════
@@ -39,6 +40,8 @@ import type { GameId } from '@/lib/christmas/games';
 //  does it: see guard.ts.)
 //
 //  programs/christmas-tv/boards/{id}/groups/{colour}   what the TV shows
+//  programs/christmas-tv/boards/{id}/groups/challenge  the game that all
+//      groups play against each other now, and who has won it
 //  programs/christmas-tv/boards/{id}/links/{tv-colour} how a TV and a tablet
 //      find each other; locked with the key of the board (IP addresses)
 //  christmasCodes/{code}   which board a code opens, and its keys. No rule
@@ -273,7 +276,7 @@ const isTaken = (s: Seat) => (s.seat !== '' && !s.left) || starsOf(s.best, s.ext
 async function look(db: Firestore, board: Board, ip: string) {
   const groups = await boardRef(db, board.board).collection('groups').get();
   handOut(board.board, ip, groups.size);
-  const taken = groups.docs.filter((d) => isTaken(readSeat(d.data()))).map((d) => d.id);
+  const taken = groups.docs.filter((d) => groupById(d.id) && isTaken(readSeat(d.data()))).map((d) => d.id);
   return NextResponse.json({ board: board.board, lineKey: board.lineKey, closes: board.closes, now: Date.now(), taken });
 }
 
@@ -442,10 +445,81 @@ async function stars(db: Firestore, board: Board, group: GroupId, add: unknown) 
 }
 
 /** Take the tablet away. The group keeps its stars, and another tablet can go on. */
-const free = (db: Firestore, board: Board, group: GroupId) => groupRef(db, board, group).update({ seat: '', lock: '', pic: '', line: '', done: 0, of: 0, news: null, left: true, at: Date.now() });
+const free = (db: Firestore, board: Board, group: GroupId) =>
+  groupRef(db, board, group).update({ seat: '', lock: '', pic: '', line: '', done: 0, of: 0, round: 0, score: 0, finished: false, news: null, left: true, at: Date.now() });
+
+// ── The challenge ────────────────────────────────────────────────
+// One game for all groups at the same moment. The note about it lies among the
+// groups, where every TV listens already, and every tablet listens for it alone.
+
+const challengeRef = (db: Firestore, board: Board) => boardRef(db, board.board).collection('groups').doc(CHALLENGE_DOC);
+/** The note changed: one write, and every TV and every tablet reads it. Nobody counts the tablets, so it is a full room. */
+function spendOnChallenge(board: string, writes = 1): void {
+  spend(board, 'writes', writes);
+  spend(board, 'reads', 12 + writes * Math.max(1, tvsOn(board)));
+}
+
+async function challenge(db: Firestore, board: Board, body: Body) {
+  const ref = challengeRef(db, board);
+  const now = Date.now();
+  if (body.act === 'start') {
+    const game = versusOf(body.game);
+    if (!game) return no('Bad request', 400);
+    if (tooMany(`challenge ${board.board}`, 40, HOUR)) return no('Too many challenges. Wait a little.', 429);
+    const starts = now + LEAD_IN;
+    const next: Challenge = { n: now, game: game.game, seed: randomInt(1, 2 ** 31 - 1), level: readLevel(body.level), starts, ends: starts + game.seconds * 1000, result: null, off: false };
+    spendOnChallenge(board.board);
+    spend(board.board, 'reads');
+    const made = await inTurn(ref, () =>
+      db.runTransaction(async (t) => {
+        const old = readChallenge((await t.get(ref)).data());
+        // Two taps, or two TVs at the same moment, are one challenge. And a start that hung on its way does not take a later one back.
+        if (old && (old.n >= now || (!old.off && !old.result && old.n > now - 3000))) return old;
+        t.set(ref, { kind: 'challenge', ...next, at: now });
+        return next;
+      }),
+    );
+    return NextResponse.json({ ok: true, challenge: made, now });
+  }
+  if (body.act !== 'stop' && body.act !== 'end') return no('Bad request', 400);
+
+  const ranks = readRanks(body.ranks);
+  spend(board.board, 'reads', 4);
+  const after = await inTurn(ref, () =>
+    db.runTransaction(async (t) => {
+      const c = readChallenge((await t.get(ref)).data());
+      // Another one runs by now, or two TVs said the same: the first word counts.
+      if (!c || c.n !== body.n || c.result || c.off) return c;
+      const ends = Math.min(c.ends, now);
+      if (body.act === 'stop' || now < c.starts) {
+        // Stopped before GO: then it never started later than it ended.
+        const starts = Math.min(c.starts, ends);
+        t.update(ref, { off: true, starts, ends, at: now });
+        return { ...c, off: true, starts, ends };
+      }
+      const result = prizes(ranks);
+      const winners = result.filter((p) => p.stars > 0);
+      const seats = await Promise.all(winners.map((p) => t.get(groupRef(db, board, p.group))));
+      seats.forEach((seat, i) => {
+        const data = seat.data();
+        // A group that the coach removed meanwhile wins nothing.
+        if (!data) return;
+        const { best, extra } = readSeat(data);
+        t.update(seat.ref, { extra: byHand(best, extra, winners[i].stars), at: now });
+      });
+      t.update(ref, { result, ends, at: now });
+      return { ...c, result, ends };
+    }),
+  );
+  if (!after || after.n !== body.n) return no('This challenge is over.', 409);
+  spendOnChallenge(board.board, 1 + (after.result?.filter((p) => p.stars > 0).length ?? 0));
+  return NextResponse.json({ ok: true, challenge: after, now });
+}
 
 /** What everybody asks for, from one address or another. */
 async function answer(db: Firestore, body: Body, ip: string, req: Request): Promise<NextResponse> {
+  // What time it is here: a challenge starts at the same moment on every screen, whatever its own clock says.
+  if (body.op === 'now') return NextResponse.json({ now: Date.now() });
   if (body.op === 'open') return open(db, ip);
   if (body.op === 'look' && askedALot(ip)) return no('Too many calls. Wait a minute.', 429);
   const board = await findBoard(db, body.code, ip, body.op === 'look');
@@ -457,9 +531,10 @@ async function answer(db: Firestore, body: Body, ip: string, req: Request): Prom
   if (group && body.op === 'say') return say(db, board, group, body);
   if (group && body.op === 'link') return link(db, board, group, body, ip);
 
-  if (body.op === 'stars' || body.op === 'free' || body.op === 'drop' || body.op === 'close') {
+  if (body.op === 'stars' || body.op === 'free' || body.op === 'drop' || body.op === 'close' || body.op === 'challenge') {
     if (!(await mayLead(db, board, body, req))) return no('Only the TV that started the board can do this, or a coach who is signed in.', 403);
     if (body.op === 'close') await erase(db, String(body.code), board.board);
+    else if (body.op === 'challenge') return spent(board.board) ? usedUp() : challenge(db, board, body);
     else if (!group) return no('Bad request', 400);
     else if (body.op === 'drop') await groupRef(db, board, group).delete();
     else if (spent(board.board)) return usedUp();
@@ -506,7 +581,9 @@ export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const ip = req.headers.get('x-forwarded-for')?.split(',')[0].trim() || 'here';
   const what = searchParams.get('what');
-  const field = searchParams.get('field') === 'viewer' ? 'viewer' : 'seat';
+  const asked = searchParams.get('field');
+  // `kind`: the note about the challenge, which lies among the groups.
+  const field = asked === 'viewer' || asked === 'kind' ? asked : 'seat';
   const is = searchParams.get('is');
   const since = Number(searchParams.get('since')) || 0;
   // Calls are for one device: nobody needs all of them.

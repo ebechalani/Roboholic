@@ -2,6 +2,7 @@
  * The TV's side of the live TV: it listens to the board, calls every tablet,
  * and hands the pictures to the tiles. Several TVs can show the same board.
  */
+import { CHALLENGE_DOC, readChallenge, saysMore, stampOf, type Challenge } from '@/lib/christmas/challenge';
 import { CALL_AGAIN, GROUPS, readSeat, cleanBest, cleanNews, cleanShow, groupById, starsOf, type Best, type GroupId, type News, type Seat, type Show } from '@/lib/christmas/tv';
 import { TvError, ask, watch, type Doc } from './api';
 import { isPicture } from './guard';
@@ -24,6 +25,8 @@ export interface View extends Seat {
   heard: number;
   /** The group wants to show a whole window of its computer. Somebody at the TV has to allow it. */
   asks: boolean;
+  /** When this TV heard of the points that the group has in the challenge (its own clock). */
+  scoredAt: number;
 }
 
 export interface Painter {
@@ -66,6 +69,8 @@ interface Office {
   bytes(c: Caller, bytes: Uint8Array): void;
   screen(c: Caller, s: MediaStream | null): void;
   extra(id: GroupId): number;
+  /** What the tablet has to know about the challenge. */
+  stamp(): string;
   /** Whether no call of this TV ever got through, and none to this group will. */
   hopeless(c: Caller): boolean;
 }
@@ -129,6 +134,11 @@ class Caller {
     this.line?.send({ t: 'want', every, plain: typeof DecompressionStream === 'undefined', extra: this.wall.extra(this.group) });
   }
 
+  /** There is something new about the challenge. The tablet asks the server what it is. */
+  hint(): void {
+    this.line?.send({ t: 'challenge', is: this.wall.stamp() });
+  }
+
   /** The internet is back, or this window is in front again: do not wait until it is time. */
   hurry(): void {
     if (this.over || this.open || this.away || !canCall()) return;
@@ -171,6 +181,7 @@ class Caller {
         if (open) {
           this.openedAt = Date.now();
           this.want();
+          this.hint();
           this.wall.turned(this, true);
           return;
         }
@@ -249,6 +260,11 @@ export class Wall {
   private readonly queue = new Map<GroupId, { picture: Picture; line: Line | null }>();
   private readonly told = new Map<string, number>();
   private readonly lastHeard = new Map<GroupId, number>();
+  /** The points of each group in a challenge, and since when it has them. */
+  private readonly scores = new Map<GroupId, { round: number; score: number; at: number }>();
+  private challenge: Challenge | null = null;
+  /** The challenge whose stars were told. */
+  private prized = 0;
   private readonly drawnAt = new Map<GroupId, number>();
   private readonly toldAt = new Map<GroupId, number>();
   private readonly stops: (() => void)[];
@@ -264,7 +280,7 @@ export class Wall {
   constructor(
     readonly at: At,
     private readonly withScreens: boolean,
-    private readonly on: { change(views: View[]): void; news(id: GroupId, news: News): void },
+    private readonly on: { change(views: View[]): void; news(id: GroupId, news: News): void; challenge(c: Challenge | null): void },
   ) {
     this.stops = [watch(at, 'groups', null, (docs, complete) => this.groups(docs, complete))];
     if (!withScreens) return;
@@ -336,10 +352,28 @@ export class Wall {
     });
   }
 
+  /** There is something new about the challenge: from the database, or from the server that this TV has just asked. */
+  note(challenge: Challenge | null): void {
+    if (stampOf(challenge) === stampOf(this.challenge)) return;
+    this.challenge = challenge;
+    this.on.challenge(challenge);
+    // A tablet that may only ask the database now and then asks at once.
+    this.callers.forEach((c) => c.hint());
+  }
+
   // ── What the database says ──
 
   private groups(docs: readonly Doc[], complete: boolean): void {
     const here = new Set<GroupId>();
+    // The note about the challenge lies among the groups. It comes first: stars that were won in it arrive together with it.
+    const note = docs.find((d) => d.id === CHALLENGE_DOC);
+    const challenge = note ? readChallenge(note.data) : null;
+    // What this TV started itself it knows already, and an older picture of the database does not take it back.
+    if (!saysMore(this.challenge, challenge)) this.note(challenge);
+    /** The stars that this group has just won in the challenge: they come together with its end. */
+    const result = challenge && challenge.n !== this.prized ? challenge.result : null;
+    const won = (id: GroupId) => result?.find((p) => p.group === id)?.stars ?? 0;
+    if (result) this.prized = challenge!.n;
     for (const doc of docs) {
       const id = groupById(doc.id)?.id;
       if (!id) continue;
@@ -359,18 +393,27 @@ export class Wall {
       // What the tablet before showed does not come back: maybe it was taken off for it.
       if (old && seat.seat !== old.seat) this.forget(id);
       if (seat.seen !== old?.seen && !this.callers.get(id)?.open) {
-        this.does(id, { game: seat.game, line: seat.line, done: seat.done, of: seat.of });
+        // A tablet that comes in again has a new seat without points in the database, and says its own a moment later.
+        // Until then the TV keeps what it knows of the challenge that runs: the winners may be named in just that moment.
+        const had = this.shows.get(id);
+        const kept = this.challenge !== null && had?.round === this.challenge.n && seat.round !== had.round && seat.seat !== '' && !seat.left;
+        const points = kept ? had : seat;
+        this.does(id, { game: seat.game, line: seat.line, done: seat.done, of: seat.of, round: points.round, score: points.score, finished: points.finished });
         this.callers.get(id)?.awake();
       }
       if (this.withScreens && seat.seat && !seat.left && !this.callers.has(id)) {
-        this.callers.set(id, new Caller(this.at, this.viewer, id, seat.seat, { turned: this.turned, said: this.said, bytes: this.bytes, screen: this.screen, hopeless: this.hopeless, extra: (g) => this.seats.get(g)?.extra ?? 0 }));
+        this.callers.set(
+          id,
+          new Caller(this.at, this.viewer, id, seat.seat, { turned: this.turned, said: this.said, bytes: this.bytes, screen: this.screen, hopeless: this.hopeless, extra: (g) => this.seats.get(g)?.extra ?? 0, stamp: () => stampOf(this.challenge) }),
+        );
       } else if (old && old.extra !== seat.extra) this.callers.get(id)?.want();
 
       // What happened before this TV was switched on is not news, also when the TV still knew an older board.
       if (!this.started && seat.news) this.told.set(id + seat.seat, seat.news.n);
       this.tell(id, seat.seat, seat.news);
       const more = old && this.started ? seat.extra - old.extra : 0;
-      if (more > 0) this.on.news(id, { n: Date.now(), text: more === 1 ? 'got a star from the coach' : `got ${more} stars from the coach`, stars: more });
+      const prize = more > 0 && more === won(id);
+      if (more > 0) this.on.news(id, { n: Date.now(), text: `${prize ? 'won' : 'got'} ${more === 1 ? 'a star' : `${more} stars`} ${prize ? 'in the challenge' : 'from the coach'}`, stars: more });
       if (seat.pic && seat.pic !== old?.pic && !this.callers.get(id)?.open) void this.slowPicture(id, seat);
     }
     this.seats.forEach((_, id) => {
@@ -379,6 +422,7 @@ export class Wall {
       this.callers.delete(id);
       this.seats.delete(id);
       this.shows.delete(id);
+      this.scores.delete(id);
       this.forget(id);
       this.screens.delete(id);
       this.allowed.delete(id);
@@ -408,6 +452,8 @@ export class Wall {
   private does(id: GroupId, show: Show): void {
     if (this.shows.get(id)?.game !== show.game) this.forget(id);
     this.shows.set(id, show);
+    const had = this.scores.get(id);
+    if (had?.round !== show.round || had.score !== show.score) this.scores.set(id, { round: show.round, score: show.score, at: Date.now() });
   }
 
   // ── What the tablets say ──
@@ -519,7 +565,7 @@ export class Wall {
         const c = this.callers.get(id);
         const best: Best = { ...seat.best };
         if (c) for (const [game, n] of Object.entries(c.best) as [keyof Best, number][]) best[game] = Math.max(n, best[game] ?? 0);
-        views.push({ ...seat, ...this.shows.get(id), id, best, stars: starsOf(best, seat.extra), live: c?.open ? 'direct' : c?.slow ? 'slow' : 'calling', heard: this.lastHeard.get(id) ?? 0, asks: this.screens.has(id) && !this.allowed.has(id) });
+        views.push({ ...seat, ...this.shows.get(id), id, best, stars: starsOf(best, seat.extra), live: c?.open ? 'direct' : c?.slow ? 'slow' : 'calling', heard: this.lastHeard.get(id) ?? 0, asks: this.screens.has(id) && !this.allowed.has(id), scoredAt: this.scores.get(id)?.at ?? 0 });
       }
       this.on.change(views);
     }, 60);

@@ -127,6 +127,11 @@ export interface Show {
   /** For the bar; `of` is 0 when there is nothing to measure. */
   done: number;
   of: number;
+  /** In a challenge (lib/christmas/challenge.ts): its number, 0 without one. */
+  round: number;
+  /** The points of the group in it, and whether it is through before the time is up. */
+  score: number;
+  finished: boolean;
 }
 
 export interface News {
@@ -154,7 +159,7 @@ export interface Seat extends Show {
   left: boolean;
 }
 
-export const EMPTY_SEAT: Seat = { seat: '', best: {}, extra: 0, game: null, line: '', done: 0, of: 0, news: null, pic: '', seen: 0, at: 0, left: false };
+export const EMPTY_SEAT: Seat = { seat: '', best: {}, extra: 0, game: null, line: '', done: 0, of: 0, round: 0, score: 0, finished: false, news: null, pic: '', seen: 0, at: 0, left: false };
 
 /** A picture that goes through the database may not be bigger (as text). Most have 3,000 letters. */
 export const MOST_PIC = 60_000;
@@ -217,7 +222,7 @@ export function cleanBest(v: unknown): Best {
 /** What came from a tablet, with everything thrown out that does not belong there. */
 export function cleanShow(v: Record<string, unknown>): Show {
   const of = whole(v.of, 999);
-  return { game: isGame(v.game) ? v.game : null, line: ours(short(v.line, 70)), done: Math.min(of, whole(v.done, 999)), of };
+  return { game: isGame(v.game) ? v.game : null, line: ours(short(v.line, 70)), done: Math.min(of, whole(v.done, 999)), of, round: whole(v.round, Number.MAX_SAFE_INTEGER), score: whole(v.score, 99_999), finished: v.finished === true };
 }
 
 export function cleanNews(v: unknown): News | null {

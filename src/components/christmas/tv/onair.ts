@@ -6,8 +6,9 @@
  */
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { GameId } from '@/lib/christmas/games';
+import { readChallenge, stampOf, type Challenge } from '@/lib/christmas/challenge';
 import { CALL_AGAIN, MOST_PIC, addResult, cleanBest, groupById, isOpen, starsOf, steps, type Best, type Group, type GroupId, type Levels, type News, type Show } from '@/lib/christmas/tv';
-import { TvError, ask, watch, type Doc } from './api';
+import { TvError, ask, askSkew, watch, type Doc } from './api';
 import { Line, canCall, lock, lockBytes, pack, unlock } from './line';
 import { takePicture } from './mirror';
 
@@ -49,13 +50,49 @@ export const clearNotice = () => change({ notice: '' });
 
 // ── What the games tell ──────────────────────────────────────────
 
-let show: Show = { game: null, line: '', done: 0, of: 0 };
+const NOTHING: Show = { game: null, line: '', done: 0, of: 0, round: 0, score: 0, finished: false };
+
+/**
+ * The points of this group in a challenge. They belong to the group and not
+ * to the open game: a team that is through may look at another game, and a
+ * page that is loaded again has not lost them.
+ */
+type Points = Pick<Show, 'round' | 'score' | 'finished'>;
+const NO_POINTS: Points = { round: 0, score: 0, finished: false };
+const POINTS = 'xmas-tv-points';
+function storedPoints(): Points {
+  try {
+    const p = JSON.parse(window.sessionStorage.getItem(POINTS) ?? 'null') as Partial<Points> | null;
+    return p && Number.isFinite(p.round) && Number.isFinite(p.score) ? { round: Number(p.round), score: Number(p.score), finished: p.finished === true } : NO_POINTS;
+  } catch {
+    return NO_POINTS;
+  }
+}
+let points = typeof window === 'undefined' ? NO_POINTS : storedPoints();
+/** What the group had when its game was opened: a game that starts anew in the same challenge does not take it away. */
+let had = points;
+function keepPoints(next: Points): void {
+  points = next;
+  try {
+    window.sessionStorage.setItem(POINTS, JSON.stringify(next));
+  } catch {
+    // Where nothing can be stored, the points last as long as the page.
+  }
+}
+/** Another group, or no TV any more: the points stay behind. */
+function forgetPoints(): void {
+  keepPoints(NO_POINTS);
+  had = NO_POINTS;
+  show = { ...show, ...NO_POINTS };
+}
+
+let show: Show = { ...NOTHING, ...points };
 let news: News | null = null;
 
 /** Which game is open. Said before the game is drawn, so that it does not wipe out the first line of the game. */
 export function setGame(game: GameId | null): void {
   if (show.game === game) return;
-  show = { game, line: '', done: 0, of: 0 };
+  show = { ...NOTHING, ...points, game };
   // At once: the TV has to know it before the first picture of the new game comes.
   station?.told(true);
 }
@@ -71,6 +108,33 @@ export function setStatus(line: string, done = 0, of = 0): void {
 export function useStatus(line: string, done = 0, of = 0): void {
   useEffect(() => setStatus(line, done, of), [line, done, of]);
 }
+
+/**
+ * The points of this group in the challenge with this number (`useVersus` in
+ * versus.tsx has it). `finished`: through before the time is up.
+ */
+export function setScore(round: number, score: number, finished = false): void {
+  // The game was opened again in the same challenge: it counts from nothing, and the group keeps what it had.
+  const before = had.round === round ? had : NO_POINTS;
+  const next: Points = { round, score: Math.max(score, before.score), finished: finished || before.finished };
+  if (show.round === next.round && show.score === next.score && show.finished === next.finished) return;
+  // Who is through says it at once: the others may be waiting for it.
+  const through = next.finished && !(show.round === round && show.finished);
+  keepPoints(next);
+  show = { ...show, ...next };
+  station?.told(through);
+}
+
+/** A game begins in the challenge with this number, perhaps not for the first time: what the group has there already is the least it can have. */
+export function openRound(round: number): void {
+  had = points.round === round ? points : NO_POINTS;
+}
+
+/** The points that this group has in the challenge with this number. */
+export const scoreNow = (round: number) => (show.round === round ? show.score : 0);
+
+/** The time is up: the TV has to know the last points now, also the one that no direct line reaches. */
+export const lastScore = () => station?.last();
 
 /**
  * Something is finished: `text` comes after the name of the group. The words
@@ -127,6 +191,42 @@ export function useSteps(game: GameId, value: number, at: readonly [number, numb
     award(game, reached - others.current, text);
   }, [game, value, reached, text, player]);
 }
+
+// ── The challenge ────────────────────────────────────────────────
+
+export interface Round {
+  /** The game that all groups of the TV play against each other, as the server says it. null without one. */
+  challenge: Challenge | null;
+  /** The clock of the server minus our own. */
+  skew: number;
+}
+
+const NO_ROUND: Round = { challenge: null, skew: 0 };
+let round = NO_ROUND;
+/** The board whose challenge `round` holds. */
+let roundOf = '';
+const roundListeners = new Set<() => void>();
+function setRound(next: Round): void {
+  if (next.skew === round.skew && JSON.stringify(next.challenge) === JSON.stringify(round.challenge)) return;
+  round = next;
+  roundListeners.forEach((l) => l());
+}
+
+/** No TV any more: its challenge is not ours. */
+function forgetRound(): void {
+  roundOf = '';
+  setRound(NO_ROUND);
+}
+
+export const useRound = (): Round =>
+  useSyncExternalStore(
+    (l) => {
+      roundListeners.add(l);
+      return () => roundListeners.delete(l);
+    },
+    () => round,
+    () => NO_ROUND,
+  );
 
 // ── The place on the TV ──────────────────────────────────────────
 
@@ -203,6 +303,10 @@ class Station {
   /** TVs that no direct line reached: which call it was, and when. */
   private readonly slow = new Map<string, { call: number; at: number }>();
   private readonly stopWatching: () => void;
+  private readonly stopListening: () => void;
+  /** A TV said that there is a challenge which we do not know: worth a look, also where the database may only be asked. */
+  private hinted = false;
+  private lookedAt = 0;
   private readonly eyes: MutationObserver;
   private readonly beat: number;
   private readonly night: number;
@@ -230,6 +334,12 @@ class Station {
 
   constructor(readonly place: Place) {
     this.stopWatching = watch(place, 'links', { field: 'seat', is: place.seat }, (docs) => docs.forEach((d) => void this.called(d)));
+    this.stopListening = watch(place, 'groups', { field: 'kind', is: 'challenge' }, (docs) => this.heard(docs), this.curious);
+    // The same TV as before (the Wi-Fi was away for a moment): the challenge that runs goes on, and the game under the fingers with it.
+    const running = roundOf === place.board ? round.challenge : null;
+    roundOf = place.board;
+    setRound({ challenge: running, skew: place.skew });
+    if (running) void this.setClock();
     this.eyes = new MutationObserver(this.changed);
     this.eyes.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
     window.addEventListener('scroll', this.changed, { passive: true });
@@ -247,6 +357,7 @@ class Station {
     if (this.over) return;
     this.over = true;
     this.stopWatching();
+    this.stopListening();
     this.eyes.disconnect();
     window.removeEventListener('scroll', this.changed);
     window.removeEventListener('resize', this.changed);
@@ -261,6 +372,43 @@ class Station {
     this.screen?.getTracks().forEach((t) => t.stop());
     this.tvs.forEach((tv) => tv.line.close());
     this.tvs.clear();
+  }
+
+  // ── The challenge ──
+
+  /** Asking costs the free plan something: only after a hint, and once a minute. */
+  private readonly curious = () => {
+    const now = performance.now();
+    if (!this.hinted && this.lookedAt > 0 && now - this.lookedAt < 60_000) return false;
+    this.hinted = false;
+    this.lookedAt = now;
+    return true;
+  };
+
+  private heard(docs: readonly Doc[]): void {
+    if (this.over) return;
+    const challenge = docs.map((d) => readChallenge(d.data)).find((c) => c !== null) ?? null;
+    const isNew = challenge !== null && challenge.n !== round.challenge?.n;
+    setRound({ challenge, skew: this.place.skew });
+    if (isNew) void this.setClock();
+  }
+
+  /** A new challenge: what time is it really? */
+  private async setClock(): Promise<void> {
+    try {
+      const skew = await askSkew();
+      if (this.over) return;
+      this.place.skew = skew;
+      store(this.place);
+      setRound({ ...round, skew });
+    } catch {
+      // Then with the clock from the moment this tablet came in.
+    }
+  }
+
+  last(): void {
+    this.tellAll();
+    if (this.slowTvs() > 0) this.write(true);
   }
 
   // ── Results ──
@@ -417,6 +565,9 @@ class Station {
           tv.every = Math.max(100, Math.min(5000, Number(m.every) || 200));
           tv.plain = m.plain === true;
           this.extra(m.extra);
+        } else if (m.t === 'challenge') {
+          // Everybody who knows the number could say this too: it is only a reason to look.
+          if (m.is !== stampOf(round.challenge)) this.hinted = true;
         } else if (m.t === 'off') void this.say(); // Everybody who knows the number could say this. The server knows whether it is true.
       },
     });
@@ -524,6 +675,9 @@ class Station {
     if (now?.seat === this.place.seat) return;
     this.stop();
     station = null;
+    // The place went to another window, and with it the challenge and its points.
+    forgetPoints();
+    forgetRound();
     change({ ...OFF, notice: now ? 'Another window of this computer is on the TV now.' : '' });
   };
 
@@ -579,6 +733,8 @@ function end(notice: string): void {
   station = null;
   window.clearTimeout(coming);
   store(null);
+  forgetPoints();
+  forgetRound();
   change({ ...OFF, notice });
 }
 
@@ -598,7 +754,10 @@ export async function goOnAir(code: string, group: GroupId, force: boolean): Pro
   const before = station?.place ?? stored();
   const answer = await ask<Omit<Place, 'code' | 'group' | 'levels' | 'skew'> & { now: number }>('join', { code, group, force });
   // The TV of another room would show this tablet all day.
-  if (before && (before.code !== code || before.group !== group)) void goodbye(before);
+  if (before && (before.code !== code || before.group !== group)) {
+    void goodbye(before);
+    forgetPoints();
+  }
   begin({ ...answer, best: cleanBest(answer.best), code, group, levels: {}, skew: answer.now - Date.now() });
 }
 
@@ -649,6 +808,8 @@ export async function leaveTv(): Promise<void> {
   station = null;
   window.clearTimeout(coming);
   store(null);
+  forgetPoints();
+  forgetRound();
   change(OFF);
   if (place) await goodbye(place);
 }
